@@ -138,7 +138,7 @@ export function initRxCloudBridge(): void {
     return;
   }
 
-  // Wait briefly for fallback script from raxdev-apps.github.io to load
+  // Wait briefly for fallback script from raxdevlab.com to load
   let attempts = 0;
   const timer = window.setInterval(() => {
     attempts++;

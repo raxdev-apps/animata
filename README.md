@@ -4,6 +4,6 @@
 
 Four 3D games: darts, chess, pool and golf.
 
-https://raxdev-apps.github.io/rakagame/
+https://raxdevlab.com/rakagame/
 
 © 2026 RAXDEV. Vse pravice pridržane. / All rights reserved.

@@ -57,7 +57,7 @@ export default function App() {
 
   const t = COPY[lang];
 
-  // Boot RAXDEV Cloud (same Google account + cloud sync + My Apps hub as raxdev-apps.github.io)
+  // Boot RAXDEV Cloud (same Google account + cloud sync + My Apps hub as raxdevlab.com)
   const [shopOn, setShopOn] = useState(false);
   const [note, setNote] = useState('');
   useEffect(() => {
@@ -254,7 +254,7 @@ export default function App() {
         )}
 
         <div className="pointer-events-auto flex items-center gap-2">
-          {/* Official RAXDEV Cloud Google Sign-In / My Apps Slot (identical to raxdev-apps.github.io) */}
+          {/* Official RAXDEV Cloud Google Sign-In / My Apps Slot (identical to raxdevlab.com) */}
           <div data-rx-slot="" className="flex items-center min-h-[38px]" />
 
           {shopOn && (
@@ -338,12 +338,12 @@ export default function App() {
               <span>{t.controlsHint}</span>
               <span className="text-[#6e5a46]">·</span>
               <a
-                href="https://raxdev-apps.github.io/"
+                href="https://raxdevlab.com/"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-[#e8b95b]/90 hover:text-[#fbe19e] transition underline-offset-2 hover:underline"
               >
-                raxdev-apps.github.io
+                raxdevlab.com
               </a>
             </div>
           </div>

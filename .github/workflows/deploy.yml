@@ -1,4 +1,4 @@
-# RAKAGAME: ob vsakem nalaganju na main se igra zgradi (Vite) in objavi na https://raxdev-apps.github.io/rakagame/
+# RAKAGAME: ob vsakem nalaganju na main se igra zgradi (Vite) in objavi na https://raxdevlab.com/rakagame/
 name: Zgradi in objavi RAKAGAME
 on:
   push:
