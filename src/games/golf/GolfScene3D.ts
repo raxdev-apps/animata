@@ -74,7 +74,7 @@ export class GolfScene3D {
     this.callbacks = callbacks;
 
     // Warm golden-hour sunlit open-air atmosphere
-    this.studio = createStudioRenderer(container, 0xe8c496, 0.0042);
+    this.studio = createStudioRenderer(container, 0xf3cf9b, 0.0032);
     const { scene, renderer } = this.studio;
 
     const w = Math.max(1, container.clientWidth);
@@ -608,6 +608,13 @@ export class GolfScene3D {
     this.aimPow = 0;
   };
 
+  /** Smer pogleda na igrišču (za puščico vetra). */
+  public viewAngle(): number {
+    const f = new THREE.Vector3();
+    this.camera.getWorldDirection(f);
+    return Math.atan2(f.z, f.x);
+  }
+
   private handleResize(): void {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
@@ -676,14 +683,22 @@ export class GolfScene3D {
         const dist = Math.max(1, Math.hypot(dx, dz));
         const ux = dx / dist;
         const uz = dz / dist;
-        const backDist = this.phase === 'fly' ? 11 : Math.max(6.5, Math.min(14, dist * 0.32 + 5));
-        const height = this.phase === 'fly' ? 6.5 + by * 0.65 : Math.max(4.8, Math.min(11, dist * 0.22 + 3.8));
-        targetPos = new THREE.Vector3(bx - ux * backDist, height, bz - uz * backDist);
-        targetLook = new THREE.Vector3(
-          bx + ux * Math.min(dist, 24),
-          Math.max(0.5, by * 0.5),
-          bz + uz * Math.min(dist, 24)
-        );
+        if (this.phase === 'fly') {
+          targetPos = new THREE.Vector3(bx - ux * 11, 5.2 + by * 0.65, bz - uz * 11);
+          targetLook = new THREE.Vector3(bx + ux * Math.min(dist, 24), Math.max(0.5, by * 0.5), bz + uz * Math.min(dist, 24));
+        } else {
+          // žogica spodaj nad palicami, obzorje v zgornji tretjini, zastavica vedno vidna
+          const h = Math.max(1, this.container.clientHeight);
+          const f = Math.tan((this.camera.fov * Math.PI) / 360);
+          const yBall = (h - (h < 500 ? 118 : 215)) / h;
+          const yHor = h < 500 ? 0.36 : 0.3;
+          const pitch = Math.atan((0.5 - yHor) * 2 * f);
+          const down = pitch + Math.atan((yBall - 0.5) * 2 * f);
+          const back = Math.max(4.6, Math.min(12, dist * 0.3 + 3.6));
+          const y = 0.25 + Math.tan(down) * back;
+          targetPos = new THREE.Vector3(bx - ux * back, y, bz - uz * back);
+          targetLook = new THREE.Vector3(targetPos.x + ux * 20, y - Math.tan(pitch) * 20, targetPos.z + uz * 20);
+        }
       }
 
       const k = this.snapCam ? 1 : 1 - Math.exp(-dt * 4.2);

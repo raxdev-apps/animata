@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Camera, ClipboardList, Settings, Trophy, Volume2, VolumeX, Wind } from 'lucide-react';
-import { COPY, Lang } from '../../engine/i18n';
+import { Map as MapIcon, Navigation } from 'lucide-react';
+import { Lang } from '../../engine/i18n';
 import { Progress } from '../../engine/progression';
 import { Snd } from '../../engine/sound';
+import { Big, buzz, EndInfo, EndSheet, Field, loadCfg, MatchSheet, Round, saveCfg, Seg, Sheet, tap, TopBar, useHint } from '../../ui/ui';
 import {
   buildHole,
   BuiltHole,
@@ -35,36 +36,38 @@ interface Props {
 }
 
 const LIE_SL: Record<string, string> = {
-  tee: 'TEIŠČE',
-  fairway: 'FAIRWAY',
-  rough: 'VISOKA TRAVA',
-  sand: 'PESEK',
-  green: 'GREEN',
-  fringe: 'ROB GREENA',
-  water: 'VODA',
-  ob: 'IZVEN IGRIŠČA',
+  tee: 'Teišče',
+  fairway: 'Čistina',
+  rough: 'Visoka trava',
+  sand: 'Pesek',
+  green: 'Zelenica',
+  fringe: 'Rob zelenice',
+  water: 'Voda',
+  ob: 'Zunaj igrišča',
 };
 
 const LIE_EN: Record<string, string> = {
-  tee: 'TEE',
-  fairway: 'FAIRWAY',
-  rough: 'ROUGH',
-  sand: 'BUNKER',
-  green: 'GREEN',
-  fringe: 'FRINGE',
-  water: 'WATER',
-  ob: 'OUT OF BOUNDS',
+  tee: 'Tee',
+  fairway: 'Fairway',
+  rough: 'Rough',
+  sand: 'Bunker',
+  green: 'Green',
+  fringe: 'Fringe',
+  water: 'Water',
+  ob: 'Out of bounds',
 };
 
 export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit }) => {
-  const t = COPY[lang];
+  const sl = lang === 'sl';
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<GolfScene3D | null>(null);
 
-  const [cfg, setCfg] = useState<GolfConfig>({ style: initialStyle, holes: 3, playerCount: 1 });
+  const [cfg, setCfg] = useState<GolfConfig>(() => ({ ...loadCfg<GolfConfig>('raka-golf-v3', { style: initialStyle, holes: 3, playerCount: 1 }), style: initialStyle }));
   const [camMode, setCamMode] = useState<GolfCamMode>('follow');
-  const [soundOn, setSoundOn] = useState(() => Snd.isEnabled());
-  const [showSetup, setShowSetup] = useState(true);
+  const [showSetup, setShowSetup] = useState(false);
+  const [draft, setDraft] = useState(cfg);
+  const [end, setEnd] = useState<EndInfo | null>(null);
+  const [hint, hintDone] = useHint('golf');
   const [cardMode, setCardMode] = useState<'hidden' | 'view' | 'next' | 'done'>('hidden');
   const [aimPreview, setAimPreview] = useState<{ pct: number; dist: number }>({ pct: 0, dist: 0 });
   const [banner, setBanner] = useState<{ title: string; sub: string } | null>(null);
@@ -118,6 +121,8 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
     phase: 'aim',
   });
 
+  const hintRef = useRef(hintDone);
+  hintRef.current = hintDone;
   const bannerTimerRef = useRef<number>(0);
   const nextTimerRef = useRef<number>(0);
 
@@ -177,8 +182,8 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
       sceneRef.current?.loadHole(H, g.cfg.style, g.wind);
       beginTurn();
       flashBanner(
-        lang === 'sl' ? `LUKNJA ${idx + 1}` : `HOLE ${idx + 1}`,
-        `PAR ${H.par} · ${H.len} M`
+        lang === 'sl' ? `Luknja ${idx + 1}` : `Hole ${idx + 1}`,
+        lang === 'sl' ? `Par ${H.par}, ${H.len} m` : `Par ${H.par}, ${H.len} m`
       );
     },
     [beginTurn, flashBanner, lang]
@@ -190,13 +195,33 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
     const left = g.players.map((_, i) => i).filter((i) => !g.players[i].done[g.holeIdx]);
     if (!left.length) {
       const finished = g.holeIdx >= g.cfg.holes - 1;
-      setCardMode(finished ? 'done' : 'next');
-      if (finished) {
-        Snd.cheer(true);
-        const totalPar = HOLES.slice(0, g.cfg.holes).reduce((s, h) => s + h.par, 0);
-        const p0Tot = g.players[0].strokes.slice(0, g.cfg.holes).reduce((a, b) => a + b, 0);
-        const rel = p0Tot - totalPar;
-        Progress.recordResult('golf', rel <= 2, { golfRel: rel });
+      if (!finished) {
+        setCardMode('next');
+      } else {
+        const holes = g.cfg.holes;
+        const totalPar = HOLES.slice(0, holes).reduce((n, h) => n + h.par, 0);
+        const sums = g.players.map((p) => p.strokes.slice(0, holes).reduce((x, y) => x + y, 0));
+        const solo = g.players.length === 1;
+        const best = Math.min(...sums);
+        const rel = sums[0] - totalPar;
+        const won = solo && rel <= 0;
+        const old = Progress.getProfile().golfBestRel;
+        if (won || !solo) Snd.cheer(true);
+        buzz([30, 50, 90]);
+        const relTxt = rel === 0 ? 'par' : rel > 0 ? `+${rel}` : `${rel}`;
+        const reward = solo ? Progress.recordResult('golf', won ? 'win' : 'loss', { golfRel: holes === 9 ? rel : undefined }) : Progress.recordLocal();
+        const w = g.players[sums.indexOf(best)];
+        setEnd({
+          outcome: solo ? (won ? 'win' : 'loss') : 'local',
+          title: solo ? (won ? (lang === 'sl' ? 'Odlična runda!' : 'Great round!') : lang === 'sl' ? 'Runda je končana' : 'Round finished') : lang === 'sl' ? `Zmaga: ${w.name}` : `${w.name} wins`,
+          text: solo
+            ? won
+              ? lang === 'sl' ? 'Igrišče si premagal v paru ali bolje.' : 'You beat the course at par or better.'
+              : lang === 'sl' ? `Do para ti je zmanjkalo ${rel}.` : `You were ${rel} over par.`
+            : lang === 'sl' ? `Najmanj udarcev: ${best}.` : `Fewest strokes: ${best}.`,
+          reward,
+          stats: solo ? [[lang === 'sl' ? 'udarcev' : 'strokes', sums[0]], [lang === 'sl' ? 'glede na par' : 'to par', relTxt], ...(holes === 9 && old != null ? ([[lang === 'sl' ? 'tvoj rekord' : 'your best', old > 0 ? `+${old}` : old]] as [string, string | number][]) : [])] : undefined,
+        });
       }
       syncHud();
       return;
@@ -210,7 +235,7 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
     });
     g.cur = left[0];
     beginTurn();
-  }, [beginTurn, syncHud]);
+  }, [beginTurn, lang, syncHud]);
 
   const startNewRound = useCallback(
     (nextCfg: GolfConfig) => {
@@ -218,7 +243,7 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
       const g = gameRef.current;
       g.cfg = nextCfg;
       g.players = Array.from({ length: nextCfg.playerCount }, (_, i) => ({
-        name: lang === 'sl' ? `Igralec ${i + 1}` : `Player ${i + 1}`,
+        name: nextCfg.playerCount === 1 ? (lang === 'sl' ? 'Ti' : 'You') : lang === 'sl' ? `Igralec ${i + 1}` : `Player ${i + 1}`,
         col: GOLF_PLAYER_COLS[i % GOLF_PLAYER_COLS.length],
         pos: [0, 0],
         strokes: Array(nextCfg.holes).fill(0),
@@ -227,6 +252,8 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
       setCfg(nextCfg);
       setShowSetup(false);
       setCardMode('hidden');
+      setEnd(null);
+      saveCfg('raka-golf-v3', nextCfg);
       Snd.warmChord();
       startHole(0);
     },
@@ -244,6 +271,8 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
       const { putt } = launchBall(g.ball, g.hole, club, dir, power);
       g.phase = 'fly';
       Snd.golfHit(power, putt, g.cfg.style === 'foot');
+      buzz(10 + Math.round(power * 20));
+      hintRef.current();
       sceneRef.current?.syncBall(g.ball, club, 'fly', false);
       syncHud();
     },
@@ -258,15 +287,7 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
       onAimUpdate: (pw, dist) => setAimPreview({ pct: Math.round(pw * 100), dist }),
     });
     sceneRef.current = sc;
-    // Preview Hole 1 behind setup modal
-    const previewH = buildHole(0, initialStyle);
-    sc.loadHole(previewH, initialStyle, { x: 2, y: 1, s: 2.2, a: 0.4 });
-    sc.syncBall(
-      { x: previewH.tee[0], y: previewH.tee[1], z: 0, vx: 0, vy: 0, vz: 0, roll: true, rollMul: 1, still: 0, t0: 0 },
-      getClubs(initialStyle)[0],
-      'aim',
-      true
-    );
+    startNewRound(cfg);
 
     return () => {
       clearTimeout(bannerTimerRef.current);
@@ -303,9 +324,9 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
             if (out.event === 'water') {
               Snd.golfSplash();
               sceneRef.current?.spawnSplash(g.ball.x, g.ball.y);
-              flashBanner(lang === 'sl' ? 'PLJUSK!' : 'SPLASH!', lang === 'sl' ? 'VODA · +1 UDAREC' : 'WATER HAZARD · +1 STROKE');
+              flashBanner(lang === 'sl' ? 'Pljusk!' : 'Splash!', lang === 'sl' ? 'V vodi, en udarec več' : 'In the water, one extra stroke');
             } else {
-              flashBanner(lang === 'sl' ? 'IZVEN IGRIŠČA' : 'OUT OF BOUNDS', '+1');
+              flashBanner(lang === 'sl' ? 'Zunaj igrišča' : 'Out of bounds', lang === 'sl' ? 'En udarec več' : 'One extra stroke');
             }
             nextTimerRef.current = window.setTimeout(() => {
               g.ball.x = g.prevLie[0];
@@ -325,7 +346,7 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
             const n = pl.strokes[g.holeIdx];
             const diff = n - g.hole.par;
             if (diff <= 0 || n === 1) Snd.cheer(n === 1 || diff <= -2);
-            flashBanner(scoreCallout(n, g.hole.par, lang), `${pl.name.toUpperCase()} · ${n}`);
+            flashBanner(scoreCallout(n, g.hole.par, lang), lang === 'sl' ? (n === 1 ? 'V prvo!' : `Udarcev: ${n}`) : n === 1 ? 'First try!' : `${n} strokes`);
             nextTimerRef.current = window.setTimeout(advanceTurn, 1750);
             break;
           } else if (out.event === 'stopped') {
@@ -335,7 +356,7 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
             if (pl.strokes[g.holeIdx] >= 10) {
               pl.done[g.holeIdx] = true;
               pl.pos = null;
-              flashBanner(lang === 'sl' ? 'MAKSIMUM' : 'PICK UP', 'MAX 10');
+              flashBanner(lang === 'sl' ? 'Gremo naprej' : 'Moving on', lang === 'sl' ? 'Največ 10 udarcev' : '10 strokes at most');
               nextTimerRef.current = window.setTimeout(advanceTurn, 1300);
             } else {
               nextTimerRef.current = window.setTimeout(advanceTurn, 480);
@@ -373,388 +394,133 @@ export const GolfGame: React.FC<Props> = ({ lang, initialStyle = 'club', onExit 
   };
 
   const clubs = getClubs(cfg.style);
-  const activePlayer = hud.players[hud.cur];
+  const pl = hud.players[hud.cur];
+  const lie = sl ? LIE_SL[hud.lie] : LIE_EN[hud.lie];
+  // veter pokažemo glede na smer pogleda: puščica navzgor pomeni v hrbet
+  const camAng = sceneRef.current?.viewAngle() ?? 0;
+  const relWind = ((hud.wind.a - camAng) * 180) / Math.PI;
+  const strokeNo = pl ? pl.strokes[hud.holeIdx] + (hud.phase === 'aim' ? 1 : 0) : 1;
+
+  const card = (
+    <div className="card">
+      <table>
+        <thead>
+          <tr>
+            <th>{sl ? 'Luknja' : 'Hole'}</th>
+            {Array.from({ length: cfg.holes }, (_, i) => <th key={i}>{i + 1}</th>)}
+            <th>{sl ? 'Skupaj' : 'Total'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Par</td>
+            {Array.from({ length: cfg.holes }, (_, i) => <td key={i}>{HOLES[i].par}</td>)}
+            <td>{HOLES.slice(0, cfg.holes).reduce((n, h) => n + h.par, 0)}</td>
+          </tr>
+          {hud.players.map((p, k) => (
+            <tr key={k}>
+              <td><b>{p.name}</b></td>
+              {Array.from({ length: cfg.holes }, (_, i) => {
+                const d = p.done[i] ? p.strokes[i] - HOLES[i].par : 0;
+                return <td key={i} className={d < 0 ? 'g' : d > 0 ? 'b' : ''}>{p.done[i] ? p.strokes[i] : '–'}</td>;
+              })}
+              <td><b>{p.strokes.reduce((n, x, i) => n + (p.done[i] ? x : 0), 0)}</b></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 
   return (
-    <div className="relative w-full h-screen overflow-hidden bg-[#1a2417] text-[#faf3e6] select-none">
-      {/* Isolated 3D Canvas Mount */}
-      <div ref={mountRef} className="absolute inset-0 w-full h-full" />
+    <div className="stage" style={{ background: '#7fb36a' }}>
+      <div ref={mountRef} className="gl" />
 
-      {/* Top Perimeter HUD */}
-      <header className="pointer-events-none absolute top-0 inset-x-0 z-10 flex items-center justify-between gap-2 px-4 pt-3 pb-6 bg-gradient-to-b from-[#130e08]/88 via-[#130e08]/40 to-transparent">
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            onClick={() => {
-              Snd.init();
-              Snd.click();
-              onExit();
-            }}
-            className="flex items-center gap-1.5 rounded-lg border border-[#e8b95b]/40 bg-[#1d1510]/92 px-3 py-2 text-xs font-bold tracking-wider text-[#f3d48c] hover:border-[#e8b95b] transition cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            {t.backToHub}
-          </button>
-        </div>
+      <TopBar
+        lang={lang}
+        onMenu={() => {
+          setDraft(cfg);
+          setShowSetup(true);
+        }}
+        right={
+          <Round label={sl ? 'Pogled od zgoraj' : 'View from above'} aria-pressed={camMode === 'aerial'} onClick={toggleCam}>
+            <MapIcon size={21} />
+          </Round>
+        }
+      >
+        <button className="pill" onClick={() => { tap(); setCardMode('view'); }}>
+          {sl ? 'Luknja' : 'Hole'} {hud.holeIdx + 1}/{cfg.holes}, par {hud.par}
+        </button>
+      </TopBar>
 
-        {!showSetup && (
-          <div className="text-center">
-            <div className="font-display text-base sm:text-lg font-bold text-[#faf3e6] drop-shadow">
-              {lang === 'sl' ? 'LUKNJA' : 'HOLE'} {hud.holeIdx + 1}/{cfg.holes} · PAR {hud.par}
-            </div>
-            <div className="font-mono-num text-[11px] font-semibold text-[#f3d48c] drop-shadow">
-              {hud.len} m · {cfg.style === 'foot' ? 'FOOT GOLF' : 'CLASSIC GOLF'}
-            </div>
-          </div>
-        )}
+      <div className="under">
+        <span className="pill lit">{aimPreview.pct > 0 ? `${aimPreview.dist} m` : sl ? `${hud.distToPin} m do jame` : `${hud.distToPin} m to go`}</span>
+        <span className="pill">
+          {cfg.playerCount > 1 && pl ? `${pl.name}, ` : ''}
+          {sl ? `${strokeNo}. udarec` : `Stroke ${strokeNo}`}
+        </span>
+        <span className="pill" aria-label={sl ? `Veter ${hud.wind.s.toFixed(0)} metrov na sekundo` : `Wind ${hud.wind.s.toFixed(0)} metres per second`}>
+          <Navigation size={16} fill="currentColor" style={{ transform: `rotate(${relWind - 45}deg)` }} /> {hud.wind.s.toFixed(0)} m/s
+        </span>
+        {hud.lie !== 'tee' && hud.lie !== 'fairway' && <span className="pill">{lie}</span>}
+      </div>
 
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            onClick={toggleCam}
-            className="flex items-center gap-1.5 rounded-lg border border-[#e8b95b]/35 bg-[#1d1510]/92 px-2.5 py-2 text-xs font-bold text-[#f3d48c] hover:border-[#e8b95b] cursor-pointer"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{camMode === 'follow' ? '3D' : 'Map'}</span>
-          </button>
-          {!showSetup && (
-            <button
-              onClick={() => {
-                Snd.init();
-                Snd.click();
-                setCardMode('view');
-              }}
-              className="flex items-center gap-1.5 rounded-lg border border-[#e8b95b]/35 bg-[#1d1510]/92 px-2.5 py-2 text-xs font-bold text-[#faf3e6] hover:border-[#e8b95b] cursor-pointer"
-            >
-              <ClipboardList className="w-3.5 h-3.5 text-[#e8b95b]" />
-              <span className="hidden sm:inline">{lang === 'sl' ? 'Karta' : 'Card'}</span>
-            </button>
-          )}
-          <button
-            onClick={() => setSoundOn(Snd.toggle())}
-            className="rounded-lg border border-[#e8b95b]/30 bg-[#1d1510]/92 p-2 text-[#f3d48c] hover:border-[#e8b95b] cursor-pointer"
-            aria-label="Toggle Sound"
-          >
-            {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 opacity-60" />}
-          </button>
-          <button
-            onClick={() => {
-              Snd.init();
-              Snd.click();
-              setShowSetup(true);
-            }}
-            className="rounded-lg border border-[#e8b95b]/35 bg-[#1d1510]/92 p-2 text-[#e8b95b] hover:border-[#e8b95b] cursor-pointer"
-            aria-label="Setup"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-        </div>
-      </header>
-
-      {/* Top-Left Active Player & Lie Card */}
-      {!showSetup && activePlayer && (
-        <div className="pointer-events-none absolute left-4 top-20 z-10 rounded-xl border border-[#e8b95b]/35 bg-[#1b140e]/90 px-3.5 py-2.5 shadow-xl">
-          <div className="flex items-center gap-2 text-xs font-bold">
-            <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: activePlayer.col }} />
-            <span className="text-[#faf3e6]">{activePlayer.name}</span>
-          </div>
-          <div className="mt-0.5 font-mono-num text-xs text-[#f3d48c]">
-            {lang === 'sl' ? 'Udarec' : 'Stroke'} {activePlayer.strokes[hud.holeIdx] + (hud.phase === 'aim' ? 1 : 0)} ·{' '}
-            {hud.distToPin} m
-          </div>
-          <div className="mt-0.5 text-[10px] font-bold tracking-widest uppercase text-[#9ed988]">
-            {lang === 'sl' ? LIE_SL[hud.lie] || hud.lie : LIE_EN[hud.lie] || hud.lie}
-          </div>
-        </div>
-      )}
-
-      {/* Top-Right Wind Compass */}
-      {!showSetup && (
-        <div className="pointer-events-none absolute right-4 top-20 z-10 rounded-xl border border-[#e8b95b]/35 bg-[#1b140e]/90 px-3.5 py-2.5 shadow-xl flex items-center gap-2.5">
-          <Wind className="w-4 h-4 text-[#8ad4ff]" />
-          <div className="font-mono-num text-xs font-bold text-[#e6f6ff]">{hud.wind.s.toFixed(1)} m/s</div>
-          <div
-            className="w-5 h-5 flex items-center justify-center text-[#f7dca0] font-bold"
-            style={{ transform: `rotate(${(hud.wind.a * 180) / Math.PI}deg)` }}
-          >
-            →
-          </div>
-        </div>
-      )}
-
-      {/* Aiming Power Callout */}
-      {aimPreview.pct > 0 && (
-        <div className="pointer-events-none absolute top-24 inset-x-0 z-20 flex justify-center">
-          <div className="rounded-xl border border-[#e8b95b]/50 bg-[#1c140e]/94 px-4 py-1.5 font-mono-num text-xs font-bold text-[#fbe19e] shadow-xl">
-            {aimPreview.pct}% · ~{aimPreview.dist} m
-          </div>
-        </div>
-      )}
-
-      {/* Event Banner */}
       {banner && (
-        <div className="pointer-events-none absolute inset-x-0 top-1/3 z-20 text-center">
-          <div className="font-display text-4xl sm:text-5xl font-black text-[#fff1c7] drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]">
-            {banner.title}
-          </div>
-          <div className="mt-1 text-xs font-bold tracking-[0.24em] uppercase text-[#faf3e6] drop-shadow">
-            {banner.sub}
-          </div>
+        <div className="shout gold" key={banner.title + banner.sub}>
+          {banner.title}
+          <small>{banner.sub}</small>
         </div>
       )}
 
-      {/* Bottom Club Selector Dock */}
-      {!showSetup && cardMode === 'hidden' && (
-        <div className="pointer-events-none absolute bottom-3 inset-x-0 z-10 flex flex-col items-center px-3">
-          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-[#e8b95b]/35 bg-[#1b130e]/92 p-1.5 shadow-2xl">
-            {clubs.map((c, idx) => {
-              const active = idx === hud.clubIdx;
-              const est = Math.round(carryOf(c, 1, (hud.lie as 'fairway') || 'fairway'));
-              return (
-                <button
-                  key={c.id}
-                  onClick={() => selectClub(idx)}
-                  className={`rounded-xl px-3.5 py-2 text-left transition cursor-pointer ${
-                    active
-                      ? 'bg-gradient-to-b from-[#f7dc96] to-[#d49e3d] text-[#1a1108] shadow-md'
-                      : 'bg-[#120c08] text-[#cbb89e] hover:text-[#faf3e6]'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">{lang === 'sl' ? c.nameSl : c.nameEn}</div>
-                  <div className={`font-mono-num text-[10px] ${active ? 'text-[#3b270d]' : 'text-[#9a866d]'}`}>
-                    {est} m
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          <div className="mt-1.5 text-[11px] font-medium text-[#faf3e6] drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-            {lang === 'sl'
-              ? 'Povleci nazaj kjerkoli na zaslonu in spusti za udarec'
-              : 'Drag back anywhere on screen and release to swing'}
-          </div>
-        </div>
-      )}
-
-      {/* Setup Modal */}
-      {showSetup && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0d0805]/78 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[#e8b95b]/45 bg-[#1b130e] p-6 shadow-2xl">
-            <div className="text-center">
-              <div className="text-[11px] font-bold tracking-[0.26em] uppercase text-[#e8b95b]">RAKAGAME 3D</div>
-              <h2 className="mt-1 font-display text-3xl font-bold text-[#faf3e6]">
-                {cfg.style === 'foot' ? 'Foot Golf 3D' : 'Golden Links Golf 3D'}
-              </h2>
-              <p className="mt-1 text-xs text-[#bfa98d]">{t.games.golf.tagline}</p>
-            </div>
-
-            <div className="mt-5 space-y-3.5">
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#bfa98d] mb-1.5">
-                  {lang === 'sl' ? 'Slog igrišča' : 'Course Style'}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['club', 'foot'] as GolfStyle[]).map((st) => (
-                    <button
-                      key={st}
-                      onClick={() => setCfg((c) => ({ ...c, style: st }))}
-                      className={`rounded-xl border py-2.5 text-xs font-bold transition cursor-pointer ${
-                        cfg.style === st
-                          ? 'border-[#e8b95b] bg-[#e8b95b]/18 text-[#fbe19e]'
-                          : 'border-[#e8b95b]/20 bg-[#120c08] text-[#bfa98d]'
-                      }`}
-                    >
-                      {st === 'club' ? (lang === 'sl' ? 'Klasični Golf' : 'Classic Golf') : 'Foot Golf'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#bfa98d] mb-1.5">
-                    {lang === 'sl' ? 'Dolžina runde' : 'Round'}
-                  </div>
-                  <div className="flex rounded-xl bg-[#120c08] p-1 border border-[#e8b95b]/20">
-                    {([3, 9] as const).map((h) => (
-                      <button
-                        key={h}
-                        onClick={() => setCfg((c) => ({ ...c, holes: h }))}
-                        className={`flex-1 py-2 text-xs font-bold rounded-lg cursor-pointer ${
-                          cfg.holes === h ? 'bg-[#e8b95b] text-[#1a1108]' : 'text-[#bfa98d]'
-                        }`}
-                      >
-                        {h === 3 ? (lang === 'sl' ? 'Hitrih 3' : 'Quick 3') : lang === 'sl' ? 'Vseh 9' : 'Full 9'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#bfa98d] mb-1.5">
-                    {lang === 'sl' ? 'Igralci' : 'Players'}
-                  </div>
-                  <div className="grid grid-cols-4 gap-1 rounded-xl bg-[#120c08] p-1 border border-[#e8b95b]/20">
-                    {[1, 2, 3, 4].map((cnt) => (
-                      <button
-                        key={cnt}
-                        onClick={() => setCfg((c) => ({ ...c, playerCount: cnt }))}
-                        className={`py-2 text-xs font-bold rounded-lg cursor-pointer ${
-                          cfg.playerCount === cnt ? 'bg-[#e8b95b] text-[#1a1108]' : 'text-[#bfa98d]'
-                        }`}
-                      >
-                        {cnt}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 flex gap-2.5">
-              <button
-                onClick={() => {
-                  Snd.init();
-                  startNewRound(cfg);
-                }}
-                className="flex-1 rounded-xl bg-gradient-to-b from-[#f7dc96] to-[#d49e3d] py-3 text-sm font-extrabold text-[#1a1108] shadow-lg hover:brightness-105 transition cursor-pointer"
-              >
-                {lang === 'sl' ? 'Začni rundo' : 'Tee Off'}
+      {!end && cardMode === 'hidden' && (
+        <div className="foot" style={{ pointerEvents: 'none' }}>
+          {hint && <p className="hint">{sl ? 'Kjerkoli povleci prst nazaj in spusti. Dlje ko povlečeš, močnejši je udarec.' : 'Pull back anywhere and let go. The further you pull, the harder you hit.'}</p>}
+          <div className="clubs">
+            {clubs.map((c, i) => (
+              <button key={c.id} aria-pressed={i === hud.clubIdx} onClick={() => selectClub(i)}>
+                {sl ? c.nameSl : c.nameEn}
+                <small>{Math.round(carryOf(c, 1, (hud.lie as 'fairway') || 'fairway'))} m</small>
               </button>
-              {hud.players.length > 0 && (
-                <button
-                  onClick={() => setShowSetup(false)}
-                  className="rounded-xl border border-[#e8b95b]/30 px-4 py-3 text-xs font-bold text-[#d8c4a8] hover:border-[#e8b95b] cursor-pointer"
-                >
-                  {t.close}
-                </button>
-              )}
-            </div>
+            ))}
           </div>
         </div>
       )}
 
-      {/* Scorecard Modal */}
-      {cardMode !== 'hidden' && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0d0805]/84 p-4">
-          <div className="w-full max-w-xl rounded-2xl border border-[#e8b95b]/45 bg-[#1b130e] p-6 shadow-2xl">
-            <div className="text-center">
-              {cardMode === 'done' && <Trophy className="w-9 h-9 text-[#e8b95b] mx-auto mb-1" />}
-              <div className="text-[11px] font-bold tracking-[0.26em] uppercase text-[#e8b95b]">
-                {cardMode === 'done'
-                  ? lang === 'sl'
-                    ? 'RUNDA ZAKLJUČENA'
-                    : 'ROUND COMPLETE'
-                  : lang === 'sl'
-                  ? `PO LUKNJI ${hud.holeIdx + 1}`
-                  : `AFTER HOLE ${hud.holeIdx + 1}`}
-              </div>
-              <h2 className="mt-1 font-display text-2xl font-bold text-[#faf3e6]">
-                {lang === 'sl' ? 'Rezultati igrišča' : 'Scorecard'}
-              </h2>
-            </div>
+      {showSetup && (
+        <MatchSheet lang={lang} title={draft.style === 'foot' ? (sl ? 'Nožni golf' : 'Foot golf') : 'Golf'} changed={JSON.stringify(draft) !== JSON.stringify(cfg)} onClose={() => setShowSetup(false)} onStart={() => startNewRound(draft)} onHome={onExit}>
+          <Field label={sl ? 'Kako igraš' : 'How you play'}>
+            <Seg label={sl ? 'Slog' : 'Style'} value={draft.style} options={[['club', sl ? 'S palico' : 'With clubs'], ['foot', sl ? 'Z nogo' : 'With your foot']]} onChange={(style) => setDraft({ ...draft, style })} />
+          </Field>
+          <Field label={sl ? 'Dolžina' : 'Length'}>
+            <Seg label={sl ? 'Luknje' : 'Holes'} value={draft.holes} options={[[3, sl ? 'Hitre 3 luknje' : 'Quick 3 holes'], [9, sl ? 'Vseh 9' : 'All 9']]} onChange={(holes) => setDraft({ ...draft, holes })} />
+          </Field>
+          <Field label={sl ? 'Koliko vas igra' : 'How many players'}>
+            <Seg label={sl ? 'Igralci' : 'Players'} value={draft.playerCount} options={[[1, '1'], [2, '2'], [3, '3'], [4, '4']]} onChange={(playerCount) => setDraft({ ...draft, playerCount })} />
+          </Field>
+        </MatchSheet>
+      )}
 
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-center text-xs font-mono-num border-collapse">
-                <thead>
-                  <tr className="border-b border-[#e8b95b]/20 text-[#bfa98d]">
-                    <th className="py-2 text-left font-sans">{lang === 'sl' ? 'Igralec' : 'Player'}</th>
-                    {Array.from({ length: cfg.holes }, (_, i) => (
-                      <th key={i} className="py-2 px-1">
-                        {i + 1}
-                        <div className="text-[9px] opacity-65">P{HOLES[i].par}</div>
-                      </th>
-                    ))}
-                    <th className="py-2 px-1.5 text-[#e8b95b]">TOT</th>
-                    <th className="py-2 px-1.5 text-[#e8b95b]">±</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {hud.players.map((p, idx) => {
-                    let tot = 0;
-                    let parSum = 0;
-                    for (let i = 0; i < cfg.holes; i++) {
-                      if (p.done[i]) {
-                        tot += p.strokes[i];
-                        parSum += HOLES[i].par;
-                      }
-                    }
-                    const rel = tot - parSum;
-                    return (
-                      <tr key={idx} className="border-b border-[#e8b95b]/10">
-                        <td className="py-2 text-left font-sans font-bold" style={{ color: p.col }}>
-                          {p.name}
-                        </td>
-                        {Array.from({ length: cfg.holes }, (_, i) => {
-                          const played = p.done[i];
-                          const s = p.strokes[i];
-                          const d = played ? s - HOLES[i].par : 0;
-                          const colClass = !played
-                            ? 'text-[#6e5e4d]'
-                            : d < 0
-                            ? 'text-[#4ff2b1] font-bold'
-                            : d > 0
-                            ? 'text-[#ff8a7a]'
-                            : 'text-[#faf3e6]';
-                          return (
-                            <td key={i} className={`py-2 px-1 ${colClass}`}>
-                              {played ? s : '–'}
-                            </td>
-                          );
-                        })}
-                        <td className="py-2 px-1.5 font-bold text-[#faf3e6]">{tot}</td>
-                        <td className="py-2 px-1.5 font-bold text-[#fbe19e]">
-                          {rel === 0 ? 'E' : rel > 0 ? `+${rel}` : rel}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+      {!end && cardMode !== 'hidden' && (
+        <Sheet label={sl ? 'Rezultat' : 'Scorecard'} onClose={cardMode === 'view' ? () => setCardMode('hidden') : undefined}>
+          <h2>{cardMode === 'view' ? (sl ? 'Rezultat' : 'Scorecard') : pl ? scoreCallout(hud.players[0].strokes[hud.holeIdx], hud.par, lang) : ''}</h2>
+          {card}
+          <Big
+            onClick={() => {
+              tap();
+              const next = cardMode === 'next';
+              setCardMode('hidden');
+              if (next) startHole(hud.holeIdx + 1);
+            }}
+          >
+            {cardMode === 'next' ? (sl ? 'Naslednja luknja' : 'Next hole') : sl ? 'Nadaljuj' : 'Continue'}
+          </Big>
+        </Sheet>
+      )}
 
-            <div className="mt-5 flex gap-2.5">
-              {cardMode === 'next' && (
-                <button
-                  onClick={() => {
-                    Snd.init();
-                    Snd.click();
-                    setCardMode('hidden');
-                    startHole(hud.holeIdx + 1);
-                  }}
-                  className="flex-1 rounded-xl bg-gradient-to-b from-[#f7dc96] to-[#d49e3d] py-3 text-sm font-extrabold text-[#1a1108] cursor-pointer"
-                >
-                  {lang === 'sl' ? 'Naslednja luknja' : 'Next Hole'}
-                </button>
-              )}
-              {cardMode === 'done' && (
-                <button
-                  onClick={() => startNewRound(cfg)}
-                  className="flex-1 rounded-xl bg-gradient-to-b from-[#f7dc96] to-[#d49e3d] py-3 text-sm font-extrabold text-[#1a1108] cursor-pointer"
-                >
-                  {t.playAgain}
-                </button>
-              )}
-              {cardMode === 'view' && (
-                <button
-                  onClick={() => setCardMode('hidden')}
-                  className="flex-1 rounded-xl bg-gradient-to-b from-[#f7dc96] to-[#d49e3d] py-3 text-sm font-extrabold text-[#1a1108] cursor-pointer"
-                >
-                  {lang === 'sl' ? 'Nadaljuj' : 'Continue'}
-                </button>
-              )}
-              {cardMode === 'done' && (
-                <button
-                  onClick={() => {
-                    setCardMode('hidden');
-                    setShowSetup(true);
-                  }}
-                  className="rounded-xl border border-[#e8b95b]/35 px-4 py-3 text-xs font-bold text-[#e8b95b] cursor-pointer"
-                >
-                  {t.changeSetup}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+      {end && (
+        <EndSheet lang={lang} game="golf" info={end} onAgain={() => startNewRound(cfg)} onHome={onExit}>
+          {card}
+        </EndSheet>
       )}
     </div>
   );

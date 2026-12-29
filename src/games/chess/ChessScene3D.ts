@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyOffset, fitView } from '../../engine/fitCamera';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Snd } from '../../engine/sound';
 import {
@@ -83,7 +84,7 @@ export class ChessScene3D {
 
   constructor(private container: HTMLElement, onSquareClick: (sq: number) => void) {
     this.onSquareClick = onSquareClick;
-    this.studio = createStudioRenderer(container, 0x15100c, 0.022);
+    this.studio = createStudioRenderer(container, 0x5a3a28, 0.016);
     const { scene, renderer } = this.studio;
 
     const w = Math.max(1, container.clientWidth);
@@ -209,8 +210,8 @@ export class ChessScene3D {
   ): void {
     // Table surface beneath the board
     const floor = new THREE.Mesh(
-      new THREE.CylinderGeometry(18, 18, 0.5, 48),
-      new THREE.MeshStandardMaterial({ color: 0x1a130e, roughness: 0.72, metalness: 0.05 })
+      new THREE.CylinderGeometry(60, 60, 0.5, 48),
+      new THREE.MeshStandardMaterial({ color: 0x6d4630, roughness: 0.8, metalness: 0.05 })
     );
     floor.position.y = -0.82;
     floor.receiveShadow = true;
@@ -540,8 +541,8 @@ export class ChessScene3D {
     };
 
     if (lastMove) {
-      addSquareHighlight(lastMove.f, 0xe8b95b, 0.24);
-      addSquareHighlight(lastMove.t, 0xe8b95b, 0.34);
+      addSquareHighlight(lastMove.f, 0xffb938, 0.4);
+      addSquareHighlight(lastMove.t, 0xffb938, 0.55);
     }
 
     if (inCheck(state)) {
@@ -553,18 +554,19 @@ export class ChessScene3D {
     }
 
     if (selectedSq >= 0) {
-      addSquareHighlight(selectedSq, 0xf5b841, 0.38);
+      addSquareHighlight(selectedSq, 0x2fb277, 0.75);
       addRingMarker(selectedSq, 0xffe29c, 0.38, 0.45);
     }
 
     for (const m of legalForSel) {
       if (m.cap) {
-        addRingMarker(m.t, 0xff5a68, 0.34, 0.44);
+        addSquareHighlight(m.t, 0xe0483f, 0.5);
+        addRingMarker(m.t, 0xff5a4a, 0.33, 0.46);
       } else {
         const [wx, wz] = this.sqWorld(m.t);
         const dot = new THREE.Mesh(
-          new THREE.CircleGeometry(0.15, 24),
-          new THREE.MeshBasicMaterial({ color: 0xf7d27a, transparent: true, opacity: 0.85, depthWrite: false })
+          new THREE.CircleGeometry(0.21, 28),
+          new THREE.MeshBasicMaterial({ color: 0x2fb277, transparent: true, opacity: 0.95, depthWrite: false })
         );
         dot.rotation.x = -Math.PI / 2;
         dot.position.set(wx, 0.022, wz);
@@ -651,22 +653,38 @@ export class ChessScene3D {
     Snd.chessSmash();
   }
 
+  private off = { x: 0, y: 0 };
+  private offGoal = { x: 0, y: 0 };
+
+  /** Cela šahovnica je vedno v sliki. Pokonci na telefonu gledamo bolj od zgoraj, da so polja velika. */
   public applyCameraPreset(preset: ChessCamPreset, animate = true): void {
     this.camPreset = preset;
     const sign = this.flip ? -1 : 1;
-    if (preset === 'classic') {
-      this.camGoalPos.set(0, 9.6, 10.4 * sign);
-      this.camGoalTarget.set(0, 0.15, 0);
-    } else if (preset === 'overhead') {
-      this.camGoalPos.set(0, 14.2, 2.2 * sign);
-      this.camGoalTarget.set(0, 0, 0);
-    } else {
-      this.camGoalPos.set(7.6 * sign, 6.2, 8.2 * sign);
-      this.camGoalTarget.set(0, 0.35, 0);
-    }
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    const tall = h > w;
+    const dir =
+      preset === 'classic'
+        ? new THREE.Vector3(0, tall ? 1.5 : 1, (tall ? 0.8 : 1.08) * sign)
+        : preset === 'overhead'
+        ? new THREE.Vector3(0, 1, 0.1 * sign)
+        : new THREE.Vector3(0.62 * sign, tall ? 0.95 : 0.66, 0.8 * sign);
+    const e = 4.35;
+    const pts: THREE.Vector3[] = [];
+    for (const x of [-e, e]) for (const z of [-e, e]) pts.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.86, 1.75, z * 0.86));
+    const low = h < 500;
+    const ins = tall ? { t: 78, r: 6, b: 78, l: 6 } : { t: low ? 60 : 74, r: 20, b: low ? 6 : 70, l: 20 };
+    const g = fitView(pts, new THREE.Vector3(0, 0.1, 0), dir, this.camera.fov, w, h, ins);
+    this.camGoalPos.copy(g.pos);
+    this.camGoalTarget.copy(g.look);
+    this.offGoal = { x: g.ox, y: g.oy };
+    this.controls.maxDistance = g.pos.length() * 1.15;
+    const fog = this.studio.scene.fog as THREE.FogExp2 | null;
+    if (fog) fog.density = 0.22 / g.pos.length();
     if (!animate) {
       this.camera.position.copy(this.camGoalPos);
       this.controls.target.copy(this.camGoalTarget);
+      this.off = { ...this.offGoal };
       this.camTransitioning = false;
     } else {
       this.camTransitioning = true;
@@ -715,6 +733,7 @@ export class ChessScene3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.studio.renderer.setSize(w, h, false);
+    this.applyCameraPreset(this.camPreset, false);
   }
 
   private tick = (): void => {
@@ -850,6 +869,10 @@ export class ChessScene3D {
     }
 
     this.controls.update();
+    const ko = 1 - Math.exp(-rawDt * 5.5);
+    this.off.x += (this.offGoal.x - this.off.x) * ko;
+    this.off.y += (this.offGoal.y - this.off.y) * ko;
+    applyOffset(this.camera, this.container.clientWidth, this.container.clientHeight, this.off.x, this.off.y);
 
     // Decaying camera impact shake
     if (this.shake > 0) {

@@ -77,7 +77,7 @@ export const HOLES: RawHole[] = [
   { par: 3, tee: [0, 0], cup: [158, -4], gR: 15, fair: { pts: [[20, 0], [60, 0]], w: 14 }, sand: [[172, 16, 8, 6], [176, -20, 9, 6]], water: [[112, 0, 22, 30]], trees: [[60, 40, 9], [100, -48, 10], [190, 40, 10], [60, -38, 8]], slope: [-0.3, 0.2] },
   { par: 5, tee: [0, 0], cup: [470, -130], gR: 17, fair: { pts: [[30, 0], [180, 0], [290, -20], [380, -80], [455, -122]], w: 24 }, sand: [[300, 22, 14, 9], [420, -78, 12, 7], [482, -150, 9, 6]], water: [[300, -70, 30, 22]], trees: [[120, 44, 10], [210, 46, 11], [90, -40, 9], [190, -44, 10], [360, -10, 12], [420, -40, 10], [500, -100, 10], [400, -150, 9]], slope: [0.35, 0.1] },
   { par: 4, tee: [0, 0], cup: [360, 120], gR: 16, fair: { pts: [[30, 0], [200, 0], [300, 60], [350, 112]], w: 21 }, sand: [[230, -30, 14, 8], [372, 134, 9, 6], [338, 132, 8, 6]], water: [], trees: [[250, 60, 13], [235, 85, 12], [270, 92, 11], [150, 40, 9], [120, -40, 10], [300, 20, 9], [395, 90, 10]], slope: [-0.2, -0.35] },
-  { par: 3, tee: [0, 0], cup: [132, 0], gR: 13, fair: { pts: [[20, 0], [40, 0]], w: 12 }, sand: [[146, 10, 5, 4]], water: [[132, 0, 34, 30, 'ring']], trees: [[50, 40, 9], [60, -42, 10], [200, 30, 10], [190, -36, 9]], slope: [0.2, 0.3] },
+  { par: 3, tee: [0, 0], cup: [88, 0], gR: 17, fair: { pts: [[14, 0], [32, 0]], w: 12 }, sand: [], water: [[88, 0, 38, 34, 'ring']], trees: [[36, 40, 9], [44, -42, 10], [150, 30, 10], [142, -36, 9]], slope: [0.2, 0.3] },
   { par: 4, tee: [0, 0], cup: [312, -10], gR: 15, fair: { pts: [[30, 0], [170, 4], [300, -8]], w: 15 }, sand: [[300, 14, 9, 6], [322, -30, 9, 6], [150, 26, 10, 6]], water: [[205, 0, 9, 70]], trees: [[60, 30, 8], [100, 34, 9], [140, -30, 10], [250, 32, 9], [260, -36, 10], [80, -30, 9]], slope: [-0.4, 0] },
   { par: 5, tee: [0, 0], cup: [500, 40], gR: 17, fair: { pts: [[30, 0], [150, 50], [280, -30], [400, 10], [490, 40]], w: 22 }, sand: [[160, 84, 12, 7], [270, -64, 13, 8], [395, 46, 12, 7], [515, 62, 9, 6], [478, 16, 8, 5]], water: [], trees: [[90, -40, 10], [210, 20, 11], [230, -10, 9], [340, 50, 10], [330, -60, 11], [450, -20, 10], [60, 60, 9]], slope: [0.2, -0.3] },
   { par: 4, tee: [0, 0], cup: [350, 28], gR: 16, fair: { pts: [[30, 0], [200, 10], [340, 24]], w: 26 }, sand: [[365, 52, 9, 6], [240, 46, 12, 7]], water: [[190, -62, 190, 24]], trees: [[80, 50, 10], [150, 56, 9], [300, 70, 10], [400, 40, 10]], slope: [0, 0.4] },
@@ -85,10 +85,10 @@ export const HOLES: RawHole[] = [
 ];
 
 export const CLUBS_GOLF: ClubDef[] = [
-  { id: 'driver', nameSl: 'Driver', nameEn: 'Driver', max: 245, ang: 12, roll: 1 },
-  { id: 'iron', nameSl: 'Iron', nameEn: 'Iron', max: 165, ang: 22, roll: 0.75 },
-  { id: 'wedge', nameSl: 'Wedge', nameEn: 'Wedge', max: 95, ang: 44, roll: 0.35 },
-  { id: 'putter', nameSl: 'Putter', nameEn: 'Putter', max: 32, ang: 0, roll: 1 },
+  { id: 'driver', nameSl: 'Dolga', nameEn: 'Driver', max: 245, ang: 12, roll: 1 },
+  { id: 'iron', nameSl: 'Srednja', nameEn: 'Iron', max: 165, ang: 22, roll: 0.75 },
+  { id: 'wedge', nameSl: 'Visoka', nameEn: 'Wedge', max: 95, ang: 44, roll: 0.35 },
+  { id: 'putter', nameSl: 'Kratka', nameEn: 'Putter', max: 32, ang: 0, roll: 1 },
 ];
 
 export const CLUBS_FOOT: ClubDef[] = [
@@ -368,13 +368,13 @@ export function stepGolfBall(
 }
 
 export function scoreCallout(strokes: number, par: number, lang: 'sl' | 'en'): string {
-  if (strokes === 1) return lang === 'sl' ? 'ZADETEK V ENEM!' : 'HOLE IN ONE!';
+  if (strokes === 1) return lang === 'sl' ? 'V prvo!' : 'Hole in one!';
   const d = strokes - par;
-  if (d <= -3) return 'ALBATROSS';
-  if (d === -2) return 'EAGLE';
-  if (d === -1) return 'BIRDIE';
-  if (d === 0) return 'PAR';
-  if (d === 1) return 'BOGEY';
-  if (d === 2) return lang === 'sl' ? 'DVOJNI BOGEY' : 'DOUBLE BOGEY';
+  if (d <= -3) return 'Albatros';
+  if (d === -2) return lang === 'sl' ? 'Orel' : 'Eagle';
+  if (d === -1) return 'Birdie';
+  if (d === 0) return 'Par';
+  if (d === 1) return 'Bogey';
+  if (d === 2) return lang === 'sl' ? 'Dvojni bogey' : 'Double bogey';
   return `+${d}`;
 }

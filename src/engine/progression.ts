@@ -14,6 +14,21 @@ export interface ClubProfile {
   golfBestRel: number | null;
   /** niz, ki ga je prekinil zadnji poraz (za nakup »Reši niz zmag«) */
   lostStreak?: number;
+  /** premagani rivali: id -> število zmag */
+  beaten?: Record<string, number>;
+  /** partije dveh igralcev na eni napravi danes (dan, število) */
+  localDay?: string;
+  localN?: number;
+}
+
+export type Outcome = 'win' | 'loss' | 'draw';
+/** Kaj je igralec dobil za partijo; pokaže se na koncu igre. */
+export interface MatchReward {
+  xp: number;
+  mrx: number;
+  streak: number;
+  levelUp: boolean;
+  firstWin: boolean;
 }
 
 export interface RewardEvent {
@@ -128,10 +143,12 @@ class ClubProgress {
 
   public recordResult(
     game: 'chess' | 'darts' | 'pool' | 'golf',
-    won: boolean,
-    extra?: { dartsAvg?: number; golfRel?: number }
-  ): void {
+    outcome: Outcome,
+    extra?: { dartsAvg?: number; golfRel?: number; rival?: string }
+  ): MatchReward {
+    const won = outcome === 'win';
     this.profile.gamesPlayed++;
+    let firstWin = false;
     if (won) {
       this.profile.gamesWon++;
       this.profile.streak++;
@@ -139,11 +156,17 @@ class ClubProgress {
         this.profile.bestStreak = this.profile.streak;
       }
       this.profile.lostStreak = 0;
-    } else {
-      if (this.profile.streak >= 2) this.profile.lostStreak = this.profile.streak;
-      else this.profile.lostStreak = 0;
+      if (extra?.rival) {
+        const beaten = { ...(this.profile.beaten || {}) };
+        firstWin = !beaten[extra.rival];
+        beaten[extra.rival] = (beaten[extra.rival] || 0) + 1;
+        this.profile.beaten = beaten;
+      }
+    } else if (outcome === 'loss') {
+      this.profile.lostStreak = this.profile.streak >= 2 ? this.profile.streak : 0;
       this.profile.streak = 0;
     }
+    // remi: niz zmag ostane, kot je
 
     if (game === 'chess' && won) this.profile.chessWins++;
     if (game === 'darts' && won) {
@@ -161,24 +184,35 @@ class ClubProgress {
     }
 
     const streakBonus = won && this.profile.streak >= 2 ? this.profile.streak * 20 : 0;
-    const baseXp = won ? 120 : 40;
-    const totalXp = baseXp + streakBonus;
-    const sl = won
-      ? streakBonus
-        ? `Zmaga · Niz ×${this.profile.streak}`
-        : 'Odlična zmaga'
-      : 'Odigrana partija';
-    const en = won
-      ? streakBonus
-        ? `Victory · Streak ×${this.profile.streak}`
-        : 'Match Victory'
-      : 'Match Completed';
-    this.award(totalXp, sl, en);
-    this.onResult?.(won, this.getRankIndex() >= 5);
+    const xp = (won ? 120 : outcome === 'draw' ? 70 : 40) + streakBonus;
+    const before = this.getRankIndex();
+    this.profile.xp += xp;
+    this.save();
+    const mrx = this.onResult?.(won ? 250 : outcome === 'draw' ? 180 : 120, this.getRankIndex() >= 5) ?? 0;
+    return { xp, mrx, streak: this.profile.streak, levelUp: this.getRankIndex() > before, firstWin };
+  }
+
+  /** Igra na isti napravi nima pravega nasprotnika: malo mRX (največ 10-krat na dan), brez XP, zmag in niza. */
+  public recordLocal(): MatchReward {
+    const d = new Date();
+    const day = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    if (this.profile.localDay !== day) {
+      this.profile.localDay = day;
+      this.profile.localN = 0;
+    }
+    this.profile.gamesPlayed++;
+    this.profile.localN = (this.profile.localN || 0) + 1;
+    const mrx = this.profile.localN <= 10 ? this.onResult?.(60, false) ?? 0 : 0;
+    this.save();
+    return { xp: 0, mrx, streak: this.profile.streak, levelUp: false, firstWin: false };
+  }
+
+  public hasBeaten(rival: string): boolean {
+    return !!this.profile.beaten?.[rival];
   }
 
   /** Trgovina se priklopi od zunaj, da napredek ne pozna denarnice. */
-  public onResult?: (won: boolean, topRank: boolean) => void;
+  public onResult?: (mrx: number, topRank: boolean) => number;
 
   public lostStreak(): number {
     return this.profile.streak === 0 ? this.profile.lostStreak || 0 : 0;

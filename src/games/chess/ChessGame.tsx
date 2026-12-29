@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, RotateCcw, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
-import { COPY, Lang } from '../../engine/i18n';
+import { Undo2, Video } from 'lucide-react';
+import { Lang } from '../../engine/i18n';
 import { Progress } from '../../engine/progression';
+import { RIVALS, rivalShort } from '../../engine/rivals';
 import { Snd } from '../../engine/sound';
+import { buzz, EndInfo, EndSheet, Field, firstUnbeaten, MatchSheet, RivalPick, Round, Seg, Sheet, Side, TopBar, useHint } from '../../ui/ui';
 import {
   aiChooseMove,
   applyMove,
@@ -37,15 +39,15 @@ interface HistEntry {
 }
 
 export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
-  const t = COPY[lang];
+  const sl = lang === 'sl';
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ChessScene3D | null>(null);
 
   const [cfg, setCfg] = useState<ChessConfig>(() => {
     try {
-      return { mode: 'ai', lvl: 2, side: 'w', ...JSON.parse(localStorage.getItem('raka-chess-v2') || '{}') };
+      return { mode: 'ai', side: 'w', ...JSON.parse(localStorage.getItem('raka-chess-v2') || '{}'), lvl: (firstUnbeaten(RIVALS.chess) + 1) as 1 | 2 | 3 };
     } catch {
-      return { mode: 'ai', lvl: 2, side: 'w' };
+      return { mode: 'ai', lvl: 1, side: 'w' };
     }
   });
   const cfgRef = useRef(cfg);
@@ -63,40 +65,25 @@ export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
   const overRef = useRef<boolean>(false);
   const aiTimerRef = useRef<number>(0);
 
-  const [showSetup, setShowSetup] = useState(true);
+  const [showSetup, setShowSetup] = useState(false);
+  const [draft, setDraft] = useState(cfg);
+  const [hint, hintDone] = useHint('chess');
   const [promoChoices, setPromoChoices] = useState<ChessMove[] | null>(null);
-  const [endModal, setEndModal] = useState<{ title: string; sub: string; desc: string } | null>(null);
-  const [statusText, setStatusText] = useState('');
+  const [end, setEnd] = useState<EndInfo | null>(null);
+  const [turn, setTurn] = useState<'w' | 'b'>('w');
+  const [thinking, setThinking] = useState(false);
   const [capsW, setCapsW] = useState<string[]>([]);
   const [capsB, setCapsB] = useState<string[]>([]);
   const [canUndo, setCanUndo] = useState(false);
   const [checkBanner, setCheckBanner] = useState(false);
   const [camPreset, setCamPreset] = useState<ChessCamPreset>('classic');
-  const [dockOpen, setDockOpen] = useState(true);
-  const [soundOn, setSoundOn] = useState(Snd.isEnabled());
 
-  const updateHud = (thinking = false) => {
-    const s = stateRef.current;
-    const c = cfgRef.current;
-    const who = s.t === 'w' ? (lang === 'sl' ? 'Beli' : 'White') : lang === 'sl' ? 'Črni' : 'Black';
-    let txt = '';
-    if (overRef.current) {
-      txt = lang === 'sl' ? 'Konec partije' : 'Game over';
-    } else if (thinking) {
-      txt = lang === 'sl' ? 'Mojster AI razmišlja…' : 'Wizard AI thinking…';
-    } else if (c.mode === 'ai') {
-      txt =
-        s.t === c.side
-          ? `${lang === 'sl' ? 'Na potezi si' : 'Your move'} · ${who}`
-          : `${lang === 'sl' ? 'AI na potezi' : 'AI to move'} · ${who}`;
-    } else {
-      txt = `${who} ${lang === 'sl' ? 'na potezi' : 'to move'}`;
-    }
-    if (!overRef.current && inCheck(s)) txt += lang === 'sl' ? ' · ŠAH' : ' · CHECK';
-    setStatusText(txt);
+  const updateHud = (busy = false) => {
+    setTurn(stateRef.current.t);
+    setThinking(busy);
     setCapsW([...capsWRef.current]);
     setCapsB([...capsBRef.current]);
-    setCanUndo(histRef.current.length > 0 && !busyRef.current);
+    setCanUndo(histRef.current.length > 0 && !busyRef.current && !overRef.current);
   };
 
   const syncVisuals = () => {
@@ -148,6 +135,28 @@ export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
     });
   };
 
+  /** Konec partije. Remi ne prekine niza zmag, igra na eni napravi ne šteje kot zmaga. */
+  const finish = (winner: 'w' | 'b' | null, text: string) => {
+    overRef.current = true;
+    const c = cfgRef.current;
+    const vsAi = c.mode === 'ai';
+    const rv = RIVALS.chess[c.lvl - 1];
+    const outcome = !winner ? 'draw' : winner === c.side ? 'win' : 'loss';
+    const reward = vsAi ? Progress.recordResult('chess', outcome, { rival: rv.id }) : Progress.recordLocal();
+    if (winner) Snd.gong();
+    buzz(outcome === 'win' ? [30, 50, 30, 50, 90] : 60);
+    window.setTimeout(() => {
+      if (!overRef.current) return;
+      if (vsAi && outcome === 'win') Snd.fanfare();
+      setEnd({
+        outcome: vsAi ? outcome : 'local',
+        title: !winner ? (sl ? 'Remi' : 'Draw') : vsAi ? (outcome === 'win' ? (sl ? 'Šah mat!' : 'Checkmate!') : sl ? `${rv.slS} zmaga` : `${rv.enS} wins`) : winner === 'w' ? (sl ? 'Beli zmaga' : 'White wins') : sl ? 'Črni zmaga' : 'Black wins',
+        text,
+        reward,
+      });
+    }, 900);
+  };
+
   const afterMove = () => {
     const s = stateRef.current;
     const c = cfgRef.current;
@@ -155,65 +164,19 @@ export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
     const chk = inCheck(s);
 
     if (!lm.length) {
-      overRef.current = true;
-      if (chk) {
-        Snd.gong();
-        const winnerWhite = s.t !== 'w';
-        const winLabel = winnerWhite ? (lang === 'sl' ? 'BELI ZMAGA' : 'WHITE WINS') : lang === 'sl' ? 'ČRNI ZMAGA' : 'BLACK WINS';
-        const playerWon = c.mode === 'pvp' || (winnerWhite ? c.side === 'w' : c.side === 'b');
-        Progress.recordResult('chess', playerWon);
-        setTimeout(() => {
-          setEndModal({
-            title: lang === 'sl' ? 'ŠAH-MAT' : 'CHECKMATE',
-            sub: winLabel,
-            desc:
-              c.mode === 'ai'
-                ? playerWon
-                  ? lang === 'sl'
-                    ? 'Veličastna zmaga nad mojstrom AI.'
-                    : 'Magnificent victory over the Wizard AI.'
-                  : lang === 'sl'
-                  ? 'Kamniti kralj je padel. Poskusi znova!'
-                  : 'The stone king falls. Rematch awaits!'
-                : lang === 'sl'
-                ? 'Vrhunski dvoboj za šahovnico.'
-                : 'A glorious tabletop duel.',
-          });
-        }, 700);
-      } else {
-        Progress.recordResult('chess', false);
-        setTimeout(() => {
-          setEndModal({
-            title: lang === 'sl' ? 'PAT' : 'STALEMATE',
-            sub: lang === 'sl' ? 'REMI' : 'DRAW',
-            desc: lang === 'sl' ? 'Ni več dovoljenih potez.' : 'No legal moves remain.',
-          });
-        }, 600);
-      }
-    } else if (s.hm >= 100 || insufficientMaterial(s.b) || (repsRef.current[posKey(s)] || 0) >= 3) {
-      overRef.current = true;
-      setTimeout(() => {
-        setEndModal({
-          title: lang === 'sl' ? 'REMI' : 'DRAW',
-          sub: lang === 'sl' ? 'NEODLOČENO' : 'DRAWN POSITION',
-          desc:
-            s.hm >= 100
-              ? lang === 'sl'
-                ? 'Pravilo 50 potez.'
-                : '50-move rule reached.'
-              : insufficientMaterial(s.b)
-              ? lang === 'sl'
-                ? 'Premalo figur za mat.'
-                : 'Insufficient material to checkmate.'
-              : lang === 'sl'
-              ? 'Trikratna ponovitev položaja.'
-              : 'Threefold repetition.',
-        });
-      }, 600);
+      if (chk) finish(s.t === 'w' ? 'b' : 'w', sl ? 'Kralj nima več kam.' : 'The king has nowhere to go.');
+      else finish(null, sl ? 'Pat: na potezi, a brez dovoljene poteze.' : 'Stalemate: no legal move left.');
+    } else if (s.hm >= 100) {
+      finish(null, sl ? 'Petdeset potez brez jemanja.' : 'Fifty moves without a capture.');
+    } else if (insufficientMaterial(s.b)) {
+      finish(null, sl ? 'Za mat je ostalo premalo figur.' : 'Too few pieces left for a mate.');
+    } else if ((repsRef.current[posKey(s)] || 0) >= 3) {
+      finish(null, sl ? 'Isti položaj se je ponovil trikrat.' : 'The same position came up three times.');
     } else if (chk) {
       Snd.chessCheck();
+      buzz([20, 40, 20]);
       setCheckBanner(true);
-      setTimeout(() => setCheckBanner(false), 1200);
+      setTimeout(() => setCheckBanner(false), 1100);
     }
 
     updateHud(false);
@@ -224,6 +187,7 @@ export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
 
   const handleSquareClick = (sq: number) => {
     Snd.init();
+    hintDone();
     if (showSetup || overRef.current || busyRef.current || promoChoices) return;
     const c = cfgRef.current;
     const s = stateRef.current;
@@ -260,8 +224,7 @@ export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
     if (!mountRef.current) return;
     const sc = new ChessScene3D(mountRef.current, (sq) => handleClickRef.current(sq));
     sceneRef.current = sc;
-    sc.syncBoard(stateRef.current, -1, [], null, false);
-    updateHud(false);
+    startNewGame(cfg);
 
     return () => {
       clearTimeout(aiTimerRef.current);
@@ -270,11 +233,6 @@ export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    updateHud(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang]);
 
   const startNewGame = (nextCfg = cfg) => {
     Snd.init();
@@ -286,6 +244,7 @@ export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
       // ignore
     }
     cfgRef.current = nextCfg;
+    setCfg(nextCfg);
     stateRef.current = initialChess();
     histRef.current = [];
     repsRef.current = { [posKey(stateRef.current)]: 1 };
@@ -297,7 +256,7 @@ export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
     busyRef.current = false;
     overRef.current = false;
     setPromoChoices(null);
-    setEndModal(null);
+    setEnd(null);
     setShowSetup(false);
     syncVisuals();
     updateHud(false);
@@ -307,7 +266,7 @@ export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
   };
 
   const handleUndo = () => {
-    if (busyRef.current || !histRef.current.length) return;
+    if (busyRef.current || overRef.current || !histRef.current.length) return;
     Snd.click();
     let steps = cfgRef.current.mode === 'ai' ? (stateRef.current.t === cfgRef.current.side ? 2 : 1) : 1;
     while (steps-- > 0 && histRef.current.length) {
@@ -322,307 +281,109 @@ export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
     overRef.current = false;
     selRef.current = -1;
     selMovesRef.current = [];
-    setEndModal(null);
+    setEnd(null);
     syncVisuals();
     updateHud(false);
   };
 
-  const switchCam = (preset: ChessCamPreset) => {
+  const nextCam = () => {
     Snd.click();
+    const order: ChessCamPreset[] = ['classic', 'overhead', 'dramatic'];
+    const preset = order[(order.indexOf(camPreset) + 1) % 3];
     setCamPreset(preset);
     sceneRef.current?.applyCameraPreset(preset, true);
   };
 
+  const vsAi = cfg.mode === 'ai';
+  const rival = RIVALS.chess[cfg.lvl - 1];
+  const my = vsAi ? cfg.side : 'w';
+  // capsW = figure, ki jih je vzel beli
+  const caps = (side: 'w' | 'b') => (side === 'w' ? capsW : capsB).map((p) => GLYPH[p.toLowerCase()]).join('');
+  const other = my === 'w' ? 'b' : 'w';
+
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#15100c]">
-      {/* Isolated 3D WebGL Viewport */}
-      <div ref={mountRef} className="absolute inset-0 w-full h-full" />
+    <div className="stage side-ui" style={{ background: '#5a3a28' }}>
+      <div ref={mountRef} className="gl" />
 
-      {/* Top Perimeter HUD (no backdrop-filter over WebGL) */}
-      <div className="pointer-events-none fixed top-0 left-0 right-0 z-10 flex items-center justify-between gap-4 px-4 pt-3 pb-6 bg-gradient-to-b from-[#140f0b]/90 to-transparent">
-        <div className="pointer-events-auto flex items-center gap-3 shrink-0">
-          <button
-            onClick={() => {
-              Snd.click();
-              onHome();
-            }}
-            className="px-3.5 py-2 rounded-lg bg-[#221912]/90 border border-[#e8b95b]/35 text-[#f7e5c2] text-xs font-semibold tracking-wider hover:border-[#e8b95b] transition-colors whitespace-nowrap"
-          >
-            ← {t.backToHub}
+      <TopBar
+        lang={lang}
+        onMenu={() => {
+          setDraft(cfg);
+          setShowSetup(true);
+        }}
+        right={
+          <Round label={sl ? 'Zamenjaj pogled' : 'Change view'} onClick={nextCam}>
+            <Video size={21} />
+          </Round>
+        }
+      >
+        <Side name={vsAi ? (sl ? 'Ti' : 'You') : sl ? 'Beli' : 'White'} on={turn === my}>
+          <div className="caps">{caps(my)}</div>
+        </Side>
+        <Side name={vsAi ? (thinking ? (sl ? 'Razmišlja …' : 'Thinking …') : rivalShort(rival, lang)) : sl ? 'Črni' : 'Black'} face={vsAi ? rival.face : undefined} on={turn === other}>
+          <div className="caps">{caps(other)}</div>
+        </Side>
+      </TopBar>
+
+      {checkBanner && <div className="shout gold">{sl ? 'Šah!' : 'Check!'}</div>}
+
+      {!end && (
+        <div className="foot" style={{ pointerEvents: 'none' }}>
+          {hint && <p className="hint">{sl ? 'Dotakni se figure in nato polja, kamor naj gre.' : 'Tap a piece, then the square it should go to.'}</p>}
+          <button className="pill" disabled={!canUndo} style={{ opacity: canUndo ? 1 : 0.45, minHeight: 46 }} onClick={handleUndo}>
+            <Undo2 size={18} /> {sl ? 'Vzemi potezo nazaj' : 'Take back'}
           </button>
-          <span className="hidden sm:inline font-display text-lg font-bold text-[#faf3e6] whitespace-nowrap">
-            Magic Chess 3D
-          </span>
-        </div>
-
-        <div className="text-center min-w-0">
-          <div className="text-xs sm:text-sm font-semibold text-[#f5d388] tracking-wide truncate">{statusText}</div>
-          <div className="text-[11px] text-[#baa994] font-mono-num hidden sm:block">
-            {capsW.length > 0 && <span>W: {capsW.map((p) => GLYPH[p.toLowerCase()]).join('')}</span>}
-            {capsW.length > 0 && capsB.length > 0 && <span className="mx-2">·</span>}
-            {capsB.length > 0 && <span>B: {capsB.map((p) => GLYPH[p.toLowerCase()]).join('')}</span>}
-          </div>
-        </div>
-
-        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => setSoundOn(Snd.toggle())}
-            aria-label="Sound"
-            className="p-2 rounded-lg bg-[#221912]/90 border border-[#e8b95b]/30 text-[#f7e5c2] hover:border-[#e8b95b] transition-colors"
-          >
-            {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-[#9a8874]" />}
-          </button>
-          <button
-            onClick={() => {
-              Snd.click();
-              setShowSetup(true);
-            }}
-            className="px-3.5 py-2 rounded-lg bg-[#221912]/90 border border-[#e8b95b]/35 text-[#f7e5c2] text-xs font-semibold hover:border-[#e8b95b] transition-colors whitespace-nowrap"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 inline mr-1.5 -mt-0.5" />
-            {t.menu}
-          </button>
-        </div>
-      </div>
-
-      {/* Transient Check Banner */}
-      {checkBanner && (
-        <div className="pointer-events-none fixed inset-x-0 top-1/3 z-20 flex justify-center">
-          <div className="font-display text-5xl sm:text-6xl font-extrabold text-[#ff707d] tracking-wider drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]">
-            {lang === 'sl' ? 'ŠAH!' : 'CHECK!'}
-          </div>
         </div>
       )}
 
-      {/* Collapsible Bottom Control Dock (Zero Viewport Occlusion) */}
-      <div className="pointer-events-none fixed bottom-4 inset-x-0 z-10 flex flex-col items-center px-3">
-        <button
-          onClick={() => setDockOpen((v) => !v)}
-          className="pointer-events-auto mb-1.5 px-3 py-1 rounded-t-lg bg-[#1d1510]/92 border border-b-0 border-[#e8b95b]/30 text-[11px] font-medium text-[#d8c4a6] hover:text-[#faf3e6] flex items-center gap-1"
-        >
-          {dockOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-          {dockOpen ? t.hideDock : t.showDock}
-        </button>
-
-        {dockOpen && (
-          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[#1d1510]/94 border border-[#e8b95b]/35 shadow-2xl max-w-[94vw]">
-            <button
-              onClick={handleUndo}
-              disabled={!canUndo}
-              className="px-3 py-1.5 rounded-lg bg-[#2b2017] text-[#faf3e6] text-xs font-semibold disabled:opacity-35 hover:bg-[#38291d] transition-colors flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              {t.undo}
-            </button>
-
-            <div className="h-5 w-px bg-[#e8b95b]/20 hidden sm:block" />
-
-            <div className="flex items-center gap-1 bg-[#140e0a] p-1 rounded-lg border border-[#e8b95b]/20">
-              {(
-                [
-                  ['classic', lang === 'sl' ? '3D Salon' : '3D Classic'],
-                  ['overhead', lang === 'sl' ? 'Od zgoraj' : 'Overhead'],
-                  ['dramatic', lang === 'sl' ? 'Stranski' : 'Angled'],
-                ] as [ChessCamPreset, string][]
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  onClick={() => switchCam(id)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-                    camPreset === id ? 'bg-[#e8b95b] text-[#1a120a]' : 'text-[#bcae9a] hover:text-[#faf3e6]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Setup Modal */}
       {showSetup && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#120d09]/82">
-          <div className="w-full max-w-md rounded-2xl bg-[#1f1711] border border-[#e8b95b]/45 p-6 shadow-2xl">
-            <div className="text-xs font-semibold tracking-widest text-[#e8b95b] mb-1">RAKAGAME · 3D</div>
-            <h2 className="font-display text-3xl font-bold text-[#faf3e6]">Magic Chess 3D</h2>
-            <p className="text-sm text-[#c2b29d] mt-2 leading-relaxed">
-              {lang === 'sl'
-                ? 'Poveljuj izklesani kamniti vojski iz alabastra in obsidiana. Vsako jemanje je epski 3D spopad. Povleci miško za vrtenje kamere.'
-                : 'Command sculpted alabaster and obsidian stone armies. Every capture triggers a 3D shatter duel. Drag to orbit the board.'}
-            </p>
-
-            <div className="mt-5 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-[#b8a690]">{lang === 'sl' ? 'Način' : 'Mode'}</span>
-                <div className="flex gap-1 p-1 rounded-lg bg-[#140e0a] border border-[#e8b95b]/25">
-                  {(
-                    [
-                      ['ai', lang === 'sl' ? 'Proti AI' : 'Vs AI'],
-                      ['pvp', lang === 'sl' ? '2 igralca' : '2 Players'],
-                    ] as const
-                  ).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      onClick={() => {
-                        Snd.click();
-                        setCfg((c) => ({ ...c, mode: val }));
-                      }}
-                      className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                        cfg.mode === val ? 'bg-[#e8b95b] text-[#1a120a]' : 'text-[#bcae9a] hover:text-[#faf3e6]'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {cfg.mode === 'ai' && (
-                <>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs font-semibold text-[#b8a690]">
-                      {lang === 'sl' ? 'Težavnost' : 'Difficulty'}
-                    </span>
-                    <div className="flex gap-1 p-1 rounded-lg bg-[#140e0a] border border-[#e8b95b]/25">
-                      {(
-                        [
-                          [1, lang === 'sl' ? 'Vajenec' : 'Apprentice'],
-                          [2, lang === 'sl' ? 'Mojster' : 'Wizard'],
-                          [3, lang === 'sl' ? 'Velemojster' : 'Archmage'],
-                        ] as const
-                      ).map(([val, lbl]) => (
-                        <button
-                          key={val}
-                          onClick={() => {
-                            Snd.click();
-                            setCfg((c) => ({ ...c, lvl: val }));
-                          }}
-                          className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                            cfg.lvl === val ? 'bg-[#e8b95b] text-[#1a120a]' : 'text-[#bcae9a] hover:text-[#faf3e6]'
-                          }`}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs font-semibold text-[#b8a690]">
-                      {lang === 'sl' ? 'Tvoje figure' : 'Your side'}
-                    </span>
-                    <div className="flex gap-1 p-1 rounded-lg bg-[#140e0a] border border-[#e8b95b]/25">
-                      {(
-                        [
-                          ['w', lang === 'sl' ? 'Beli' : 'White'],
-                          ['b', lang === 'sl' ? 'Črni' : 'Black'],
-                        ] as const
-                      ).map(([val, lbl]) => (
-                        <button
-                          key={val}
-                          onClick={() => {
-                            Snd.click();
-                            setCfg((c) => ({ ...c, side: val }));
-                          }}
-                          className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                            cfg.side === val ? 'bg-[#e8b95b] text-[#1a120a]' : 'text-[#bcae9a] hover:text-[#faf3e6]'
-                          }`}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="mt-6 flex flex-col gap-2.5">
-              <button
-                onClick={() => startNewGame(cfg)}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#f0c86d] to-[#d99d3b] text-[#1a120a] font-bold text-sm tracking-wide hover:brightness-105 transition-all"
-              >
-                {t.startMatch}
-              </button>
-              <button
-                onClick={() => {
-                  Snd.click();
-                  onHome();
-                }}
-                className="w-full py-2.5 rounded-xl bg-[#2a1f17] border border-[#e8b95b]/25 text-[#e8d9c0] font-semibold text-xs hover:border-[#e8b95b]/60 transition-colors"
-              >
-                ← {t.backToHub}
-              </button>
-            </div>
-          </div>
-        </div>
+        <MatchSheet lang={lang} title={sl ? 'Šah' : 'Chess'} changed={JSON.stringify(draft) !== JSON.stringify(cfg)} onClose={() => setShowSetup(false)} onStart={() => startNewGame(draft)} onHome={onHome}>
+          <Seg label={sl ? 'Nasprotnik' : 'Opponent'} value={draft.mode} options={[['ai', sl ? 'Proti rivalu' : 'Versus rival'], ['pvp', sl ? 'V dvoje' : 'Two players']]} onChange={(mode) => setDraft({ ...draft, mode })} />
+          {draft.mode === 'ai' && (
+            <>
+              <RivalPick lang={lang} list={RIVALS.chess} value={draft.lvl - 1} onChange={(i) => setDraft({ ...draft, lvl: (i + 1) as 1 | 2 | 3 })} />
+              <Field label={sl ? 'Tvoje figure' : 'Your pieces'}>
+                <Seg label={sl ? 'Figure' : 'Pieces'} value={draft.side} options={[['w', sl ? 'Bele' : 'White'], ['b', sl ? 'Črne' : 'Black']]} onChange={(side) => setDraft({ ...draft, side })} />
+              </Field>
+            </>
+          )}
+        </MatchSheet>
       )}
 
-      {/* Pawn Promotion Modal */}
       {promoChoices && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#120d09]/82">
-          <div className="w-full max-w-sm rounded-2xl bg-[#1f1711] border border-[#e8b95b]/50 p-6 text-center shadow-2xl">
-            <h3 className="font-display text-2xl font-bold text-[#faf3e6]">
-              {lang === 'sl' ? 'Promocija kmeta' : 'Pawn Promotion'}
-            </h3>
-            <p className="text-xs text-[#c2b29d] mt-1 mb-5">
-              {lang === 'sl' ? 'Izberi novo figuro:' : 'Choose your promoted piece:'}
-            </p>
-            <div className="grid grid-cols-4 gap-2.5">
-              {(['q', 'r', 'b', 'n'] as const).map((pt) => {
-                const move = promoChoices.find((m) => m.promo?.toLowerCase() === pt);
-                if (!move) return null;
-                return (
-                  <button
-                    key={pt}
-                    onClick={() => {
-                      setPromoChoices(null);
-                      executeMove(move);
-                    }}
-                    className="h-16 rounded-xl bg-[#2a2018] border border-[#e8b95b]/40 text-4xl text-[#faf3e6] hover:bg-[#e8b95b] hover:text-[#1a120a] transition-colors"
-                  >
-                    {GLYPH[pt]}
-                  </button>
-                );
-              })}
-            </div>
+        <Sheet label={sl ? 'Nova figura' : 'New piece'}>
+          <h2>{sl ? 'V kaj se spremeni kmet?' : 'What does the pawn become?'}</h2>
+          <div className="promo">
+            {(['q', 'r', 'b', 'n'] as const).map((pt) => {
+              const move = promoChoices.find((m) => m.promo?.toLowerCase() === pt);
+              return move ? (
+                <button
+                  key={pt}
+                  aria-label={{ q: sl ? 'Dama' : 'Queen', r: sl ? 'Trdnjava' : 'Rook', b: sl ? 'Lovec' : 'Bishop', n: sl ? 'Skakač' : 'Knight' }[pt]}
+                  onClick={() => {
+                    setPromoChoices(null);
+                    executeMove(move);
+                  }}
+                >
+                  {GLYPH[pt]}
+                </button>
+              ) : null;
+            })}
           </div>
-        </div>
+        </Sheet>
       )}
 
-      {/* End Game Modal */}
-      {endModal && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#120d09]/82">
-          <div className="w-full max-w-md rounded-2xl bg-[#1f1711] border border-[#e8b95b]/50 p-6 text-center shadow-2xl">
-            <div className="text-xs font-bold tracking-widest text-[#e8b95b]">{endModal.sub}</div>
-            <h2 className="font-display text-4xl font-bold text-[#faf3e6] mt-1">{endModal.title}</h2>
-            <p className="text-sm text-[#c7b6a0] mt-2">{endModal.desc}</p>
-            <div className="mt-6 flex flex-col gap-2.5">
-              <button
-                onClick={() => startNewGame(cfg)}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#f0c86d] to-[#d99d3b] text-[#1a120a] font-bold text-sm hover:brightness-105 transition-all"
-              >
-                {t.playAgain}
-              </button>
-              <button
-                onClick={() => {
-                  setEndModal(null);
-                  setShowSetup(true);
-                }}
-                className="w-full py-2.5 rounded-xl bg-[#2a1f17] border border-[#e8b95b]/25 text-[#e8d9c0] font-semibold text-xs hover:border-[#e8b95b]/60 transition-colors"
-              >
-                {t.changeSetup}
-              </button>
-              <button
-                onClick={onHome}
-                className="w-full py-2 text-xs font-semibold text-[#a8957e] hover:text-[#faf3e6]"
-              >
-                ← {t.backToHub}
-              </button>
-            </div>
-          </div>
-        </div>
+      {end && (
+        <EndSheet
+          lang={lang}
+          game="chess"
+          info={end}
+          rival={vsAi ? rival : undefined}
+          next={vsAi ? RIVALS.chess[cfg.lvl] : undefined}
+          onAgain={() => startNewGame(cfg)}
+          onNext={() => startNewGame({ ...cfg, lvl: (cfg.lvl + 1) as 2 | 3 })}
+          onHome={onHome}
+        />
       )}
     </div>
   );

@@ -1,14 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Camera, ChevronLeft, ChevronRight, Settings, Trophy, Volume2, VolumeX } from 'lucide-react';
-import { COPY, Lang } from '../../engine/i18n';
+import { Video } from 'lucide-react';
+import { Lang } from '../../engine/i18n';
 import { Progress } from '../../engine/progression';
+import { RIVALS, rivalShort } from '../../engine/rivals';
 import { Snd } from '../../engine/sound';
+import { buzz, EndInfo, EndSheet, Field, firstUnbeaten, loadCfg, MatchSheet, RivalPick, Round, saveCfg, Seg, Side, TopBar, useHint } from '../../ui/ui';
 import {
   aimAtNearestTarget,
   createRack,
   findBestAiShot,
   getPoolParams,
   isAnyMoving,
+  planAiShot,
+  POOL_STEP,
   PoolBall,
   PoolPlayer,
   PoolStyle,
@@ -20,6 +24,9 @@ import {
   TABLE_W,
 } from './poolLogic';
 import { PoolCamMode, PoolScene3D } from './PoolScene3D';
+
+const AI_ERR = [0, 0.034, 0.016, 0.006];
+const AI_DEPTH = [0, 3, 4, 8];
 
 interface PoolConfig {
   style: PoolStyle;
@@ -34,18 +41,22 @@ interface Props {
 }
 
 export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }) => {
-  const t = COPY[lang];
+  const sl = lang === 'sl';
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<PoolScene3D | null>(null);
   const powerTrackRef = useRef<HTMLDivElement>(null);
 
-  const [cfg, setCfg] = useState<PoolConfig>({ style: initialStyle, mode: 'ai', lvl: 2 });
+  const [cfg, setCfg] = useState<PoolConfig>(() => {
+    const c = loadCfg<PoolConfig>('raka-pool-v3', { style: initialStyle, mode: 'ai', lvl: 1 });
+    return { ...c, style: initialStyle, lvl: (firstUnbeaten(RIVALS.pool) + 1) as 1 | 2 | 3 };
+  });
   const [camMode, setCamMode] = useState<PoolCamMode>('salon');
-  const [soundOn, setSoundOn] = useState(() => Snd.isEnabled());
-  const [showSetup, setShowSetup] = useState(true);
+  const [showSetup, setShowSetup] = useState(false);
+  const [draft, setDraft] = useState(cfg);
+  const [hint, hintDone] = useHint('pool');
   const [power, setPower] = useState(0);
   const [banner, setBanner] = useState<string | null>(null);
-  const [winner, setWinner] = useState<{ name: string; reason: string } | null>(null);
+  const [end, setEnd] = useState<EndInfo | null>(null);
 
   // HUD snapshot state synced cleanly on turns/pockets
   const [hud, setHud] = useState<{
@@ -148,6 +159,7 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
       g.ballInHand = false;
       sceneRef.current?.triggerStrikeAnim();
       Snd.poolShot(pw, g.cfg.style === 'foot');
+      buzz(8 + Math.round(pw * 22));
       syncHud();
       syncScene();
     },
@@ -179,8 +191,8 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
         cb.y = bestPos[1];
       }
 
-      const shot = findBestAiShot(g.balls, g.players[g.turn].group, params, cb.x, cb.y);
-      const err = [0, 0.032, 0.013, 0.004][g.cfg.lvl];
+      const err = AI_ERR[g.cfg.lvl];
+      const shot = planAiShot(g.balls, g.players, g.turn, g.isBreak, params, AI_DEPTH[g.cfg.lvl], err);
       const targetAngle = shot.angle + (Math.random() - 0.5) * 2 * err * (1 + Math.random());
       const targetPw = Math.max(0.18, Math.min(0.95, shot.pw * (1 + (Math.random() - 0.5) * 0.14 * (4 - g.cfg.lvl))));
       g.aiAnim = { from: g.aim, to: targetAngle, pw: targetPw, t0: performance.now() };
@@ -193,30 +205,16 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
       const g = gameRef.current;
       g.cfg = nextCfg;
       g.balls = createRack(nextCfg.style);
+      const rv = RIVALS.pool[nextCfg.lvl - 1];
       g.players =
         nextCfg.mode === 'ai'
           ? [
-              { name: lang === 'sl' ? 'Ti' : 'You', ai: false, group: null },
-              {
-                name:
-                  nextCfg.lvl === 1
-                    ? lang === 'sl'
-                      ? 'AI Lahko'
-                      : 'AI Easy'
-                    : nextCfg.lvl === 2
-                    ? lang === 'sl'
-                      ? 'AI Srednje'
-                      : 'AI Medium'
-                    : lang === 'sl'
-                    ? 'AI Mojster'
-                    : 'AI Pro',
-                ai: true,
-                group: null,
-              },
+              { name: sl ? 'Ti' : 'You', ai: false, group: null },
+              { name: rivalShort(rv, lang), ai: true, group: null },
             ]
           : [
-              { name: lang === 'sl' ? 'Igralec 1' : 'Player 1', ai: false, group: null },
-              { name: lang === 'sl' ? 'Igralec 2' : 'Player 2', ai: false, group: null },
+              { name: sl ? 'Igralec 1' : 'Player 1', ai: false, group: null },
+              { name: sl ? 'Igralec 2' : 'Player 2', ai: false, group: null },
             ];
       g.turn = 0;
       g.phase = 'aim';
@@ -229,15 +227,15 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
 
       setCfg(nextCfg);
       setPower(0);
-      setWinner(null);
+      setEnd(null);
       setShowSetup(false);
       sceneRef.current?.setStyle(nextCfg.style);
       syncHud();
       syncScene();
       Snd.warmChord();
-      flashMsg(lang === 'sl' ? 'ZAČETNI UDAREC' : 'BREAK SHOT');
+      saveCfg('raka-pool-v3', nextCfg);
     },
-    [flashMsg, lang, syncHud, syncScene]
+    [lang, sl, syncHud, syncScene]
   );
 
   // Mount Three.js Scene
@@ -255,7 +253,7 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
       },
     });
     sceneRef.current = sc;
-    syncScene();
+    startNewGame(cfg);
 
     return () => {
       clearTimeout(aiDelayRef.current);
@@ -270,6 +268,7 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
   useEffect(() => {
     let raf = 0;
     let last = performance.now();
+    let acc = 0;
 
     const loop = (now: number) => {
       const dt = Math.min(0.032, (now - last) / 1000);
@@ -296,12 +295,20 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
         }
       } else if (g.phase === 'roll') {
         const params = getPoolParams(g.cfg.style);
-        const sub = 6;
-        for (let k = 0; k < sub; k++) {
-          const ev = stepPoolPhysics(g.balls, params, dt / sub, g.shotInfo);
+        acc = Math.min(acc + dt, 0.05);
+        while (acc >= POOL_STEP) {
+          acc -= POOL_STEP;
+          const ev = stepPoolPhysics(g.balls, params, POOL_STEP, g.shotInfo);
           for (const rv of ev.clacks) Snd.poolClack(rv, foot);
           for (const cs of ev.cushions) Snd.poolCushion(cs, foot);
-          for (let i = 0; i < ev.potted.length; i++) Snd.poolPocket(foot);
+          for (let i = 0; i < ev.potted.length; i++) {
+            Snd.poolPocket(foot);
+            buzz(24);
+          }
+          if (!isAnyMoving(g.balls)) {
+            acc = 0;
+            break;
+          }
         }
         syncScene();
 
@@ -314,12 +321,22 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
           if (res.winner !== undefined) {
             g.phase = 'done';
             const winPlayer = g.players[res.winner];
-            Snd.fanfare();
-            setWinner({
-              name: winPlayer.name,
-              reason: (lang === 'sl' ? res.winReasonSl : res.winReasonEn) || '',
+            const vsAi = g.cfg.mode === 'ai';
+            const won = !winPlayer.ai;
+            if (won) Snd.fanfare();
+            else Snd.bust();
+            buzz(won ? [30, 50, 30, 50, 90] : 60);
+            const rv = RIVALS.pool[g.cfg.lvl - 1];
+            const reward = vsAi ? Progress.recordResult('pool', won ? 'win' : 'loss', { rival: rv.id }) : Progress.recordLocal();
+            const clean = res.winner === g.turn;
+            setEnd({
+              outcome: vsAi ? (won ? 'win' : 'loss') : 'local',
+              title: vsAi ? (won ? (sl ? 'Zmaga!' : 'You win!') : sl ? `${rivalShort(rv, 'sl')} zmaga` : `${rivalShort(rv, 'en')} wins`) : sl ? `Zmaga: ${winPlayer.name}` : `${winPlayer.name} wins`,
+              text: clean
+                ? sl ? 'Osmica je padla ob pravem času.' : 'The 8 dropped right on time.'
+                : sl ? 'Osmica je padla prezgodaj ali s prekrškom.' : 'The 8 dropped too early or on a foul.',
+              reward,
             });
-            Progress.recordResult('pool', !winPlayer.ai);
           } else {
             if (res.foul) Snd.foul();
             if (res.messageSl || res.messageEn) {
@@ -345,7 +362,7 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
 
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [fireShot, flashMsg, lang, scheduleAi, syncHud, syncScene]);
+  }, [fireShot, flashMsg, lang, scheduleAi, sl, syncHud, syncScene]);
 
   // Keyboard fine aim & space shot
   useEffect(() => {
@@ -398,19 +415,13 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
     pullActiveRef.current = false;
     const p = gameRef.current.power;
     if (p > 0.06) {
+      hintDone();
       fireShot(p);
     } else {
       gameRef.current.power = 0;
       setPower(0);
       syncScene();
     }
-  };
-
-  const nudgeAim = (delta: number) => {
-    const g = gameRef.current;
-    if (g.phase !== 'aim' || g.players[g.turn]?.ai) return;
-    g.aim += delta;
-    syncScene();
   };
 
   const toggleCam = () => {
@@ -421,329 +432,104 @@ export const PoolGame: React.FC<Props> = ({ lang, initialStyle = 'cue', onExit }
     sceneRef.current?.setCameraMode(next);
   };
 
+  const rival = RIVALS.pool[cfg.lvl - 1];
+  const vsAi = cfg.mode === 'ai';
+  const myTurn = hud.phase === 'aim' && !hud.players[hud.turn]?.ai;
+
   return (
-    <div className="relative w-full h-screen overflow-hidden bg-[#140e0a] text-[#faf3e6] select-none">
-      {/* Isolated 3D Canvas Mount */}
-      <div ref={mountRef} className="absolute inset-0 w-full h-full" />
+    <div className="stage side-ui" style={{ background: cfg.style === 'foot' ? '#23452b' : '#43261c' }}>
+      <div ref={mountRef} className="gl" />
 
-      {/* Top Perimeter HUD */}
-      <header className="pointer-events-none absolute top-0 inset-x-0 z-10 flex items-center justify-between gap-2 px-4 pt-3 pb-6 bg-gradient-to-b from-[#120c08]/92 via-[#120c08]/45 to-transparent">
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            onClick={() => {
-              Snd.init();
-              Snd.click();
-              onExit();
-            }}
-            className="flex items-center gap-1.5 rounded-lg border border-[#e8b95b]/35 bg-[#1d1510]/92 px-3 py-2 text-xs font-bold tracking-wider text-[#f3d48c] hover:border-[#e8b95b] transition cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            {t.backToHub}
-          </button>
+      <TopBar
+        lang={lang}
+        onMenu={() => {
+          setDraft(cfg);
+          setShowSetup(true);
+        }}
+        right={
+          <Round label={sl ? 'Zamenjaj pogled' : 'Change view'} onClick={toggleCam}>
+            <Video size={21} />
+          </Round>
+        }
+      >
+        {hud.players.map((pl, i) => {
+          const left = pl.group === 'solid' ? hud.remSolid : pl.group === 'stripe' ? hud.remStripe : 7;
+          return (
+            <Side key={i} name={pl.name} face={i === 1 && vsAi ? rival.face : undefined} on={i === hud.turn}>
+              <span className="dots" role="img" aria-label={sl ? `Še ${left} krogel` : `${left} balls left`}>
+                {Array.from({ length: 7 }, (_, k) => (
+                  <i key={k} className={pl.group && k < left ? (pl.group === 'solid' ? 'f' : 's') : ''} />
+                ))}
+              </span>
+            </Side>
+          );
+        })}
+      </TopBar>
+
+      {!end && myTurn && (
+        <div
+          ref={powerTrackRef}
+          className="power"
+          role="slider"
+          aria-label={sl ? 'Moč udarca' : 'Shot power'}
+          aria-valuenow={Math.round(power * 100)}
+          onPointerDown={onPowerDown}
+          onPointerMove={onPowerMove}
+          onPointerUp={onPowerUp}
+          onPointerCancel={onPowerUp}
+        >
+          <i style={{ height: `${power * 100}%` }} />
+          <b style={{ top: `calc(5px + (100% - 50px) * ${power})` }}>{power > 0 ? Math.round(power * 100) : '↓'}</b>
         </div>
+      )}
 
-        {/* Center Compact Dual Player Scoreboard */}
-        {!showSetup && (
-          <div className="flex items-center gap-2 sm:gap-3">
-            {hud.players.map((pl, idx) => {
-              const active = idx === hud.turn;
-              const rem = pl.group === 'solid' ? hud.remSolid : pl.group === 'stripe' ? hud.remStripe : 7;
-              const groupLabel =
-                pl.group === 'solid'
-                  ? lang === 'sl'
-                    ? 'Polne'
-                    : 'Solids'
-                  : pl.group === 'stripe'
-                  ? lang === 'sl'
-                    ? 'Črtate'
-                    : 'Stripes'
-                  : lang === 'sl'
-                  ? 'Odprto'
-                  : 'Open';
-              return (
-                <div
-                  key={idx}
-                  className={`rounded-xl border px-3 py-1.5 transition ${
-                    active
-                      ? 'border-[#e8b95b] bg-[#241911]/95 shadow-lg'
-                      : 'border-[#e8b95b]/20 bg-[#18110c]/85 opacity-75'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-[#faf3e6]">{pl.name}</span>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#e8b95b]">
-                      {groupLabel}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-center gap-1">
-                    {Array.from({ length: 7 }, (_, i) => (
-                      <span
-                        key={i}
-                        className={`inline-block w-2 h-2 rounded-full ${
-                          i < rem
-                            ? pl.group === 'stripe'
-                              ? 'border border-[#e8b95b] bg-[#1a1108]'
-                              : 'bg-[#e8b95b]'
-                            : 'bg-[#36281e]'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+      <div className="foot" style={{ pointerEvents: 'none' }}>
+        {!end && myTurn && (hud.ballInHand || hint) && (
+          <p className="hint">
+            {hud.ballInHand
+              ? sl ? 'Belo kroglo povleci, kamor želiš.' : 'Drag the cue ball anywhere you like.'
+              : sl ? 'Povleci po mizi in nameri. Nato potegni drsnik na desni in spusti.' : 'Drag on the table to aim. Then pull the slider on the right and let go.'}
+          </p>
         )}
+      </div>
 
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            onClick={toggleCam}
-            className="flex items-center gap-1.5 rounded-lg border border-[#e8b95b]/30 bg-[#1d1510]/92 px-2.5 py-2 text-xs font-bold text-[#f3d48c] hover:border-[#e8b95b] transition cursor-pointer"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{camMode === 'salon' ? '3D' : '2D'}</span>
-          </button>
-          <button
-            onClick={() => setSoundOn(Snd.toggle())}
-            className="rounded-lg border border-[#e8b95b]/30 bg-[#1d1510]/92 p-2 text-[#f3d48c] hover:border-[#e8b95b] transition cursor-pointer"
-            aria-label="Toggle Sound"
-          >
-            {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 opacity-60" />}
-          </button>
-          <button
-            onClick={() => {
-              Snd.init();
-              Snd.click();
-              setShowSetup(true);
-            }}
-            className="flex items-center gap-1.5 rounded-lg border border-[#e8b95b]/35 bg-[#1d1510]/92 px-3 py-2 text-xs font-bold text-[#faf3e6] hover:border-[#e8b95b] transition cursor-pointer"
-          >
-            <Settings className="w-3.5 h-3.5 text-[#e8b95b]" />
-            <span className="hidden sm:inline">{t.menu}</span>
-          </button>
-        </div>
-      </header>
+      {banner && <div className="shout small" key={banner}>{banner}</div>}
 
-      {/* Right Edge Vertical Power Pull Bar */}
-      {!showSetup && !winner && (
-        <div className="absolute right-4 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-2">
-          <div className="text-[10px] font-bold uppercase tracking-widest text-[#e8b95b]">
-            {cfg.style === 'foot' ? (lang === 'sl' ? 'BRC' : 'KICK') : lang === 'sl' ? 'MOČ' : 'PULL'}
-          </div>
-          <div
-            ref={powerTrackRef}
-            onPointerDown={onPowerDown}
-            onPointerMove={onPowerMove}
-            onPointerUp={onPowerUp}
-            onPointerCancel={onPowerUp}
-            className="relative h-56 w-11 rounded-2xl border border-[#e8b95b]/45 bg-[#1a120d]/92 p-1.5 shadow-2xl cursor-ns-resize touch-none"
-          >
-            <div className="relative w-full h-full rounded-xl bg-[#0e0906] overflow-hidden">
-              <div
-                className="absolute top-0 inset-x-0 rounded-xl transition-[height] duration-75"
-                style={{
-                  height: `${Math.round(power * 100)}%`,
-                  background: 'linear-gradient(180deg, #3ce39e 0%, #e8b95b 58%, #e84b5c 100%)',
-                }}
-              />
-            </div>
-            <div
-              className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-8 h-3.5 rounded-md border border-[#fff2cf] bg-[#e8b95b] shadow-md"
-              style={{ top: `calc(${Math.round(power * 86)}% + 6px)` }}
-            />
-          </div>
-          <div className="font-mono-num text-[11px] font-bold text-[#f3d48c]">{Math.round(power * 100)}%</div>
-        </div>
-      )}
-
-      {/* Bottom Compact Fine-Aim Bar */}
-      {!showSetup && !winner && (
-        <div className="pointer-events-none absolute bottom-3 inset-x-0 z-10 flex flex-col items-center gap-1.5 px-4">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-[#e8b95b]/30 bg-[#1b130e]/92 px-3 py-1.5 shadow-xl">
-            <button
-              onClick={() => nudgeAim(-0.025)}
-              className="rounded-lg border border-[#e8b95b]/25 bg-[#120c08] p-1.5 text-[#f3d48c] hover:border-[#e8b95b] cursor-pointer"
-              aria-label="Aim Left"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="px-2 text-[11px] font-semibold text-[#d6c2a8]">
-              {hud.ballInHand
-                ? lang === 'sl'
-                  ? 'Krogla v roki: povleci belo kroglo · Povleci desni drsnik za udarec'
-                  : 'Ball in hand: drag cue ball · Pull right bar to shoot'
-                : lang === 'sl'
-                ? 'Povleci po mizi za merjenje · Povleci desni drsnik za udarec'
-                : 'Drag table to aim · Pull right power bar & release to shoot'}
-            </span>
-            <button
-              onClick={() => nudgeAim(0.025)}
-              className="rounded-lg border border-[#e8b95b]/25 bg-[#120c08] p-1.5 text-[#f3d48c] hover:border-[#e8b95b] cursor-pointer"
-              aria-label="Aim Right"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Flash Message Banner */}
-      {banner && (
-        <div className="pointer-events-none absolute top-24 inset-x-0 z-20 flex justify-center px-4">
-          <div className="rounded-xl border border-[#e8b95b]/50 bg-[#1e150f]/95 px-5 py-2 text-xs font-extrabold tracking-[0.2em] uppercase text-[#fbe19e] shadow-2xl">
-            {banner}
-          </div>
-        </div>
-      )}
-
-      {/* Setup Modal */}
       {showSetup && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0d0805]/82 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[#e8b95b]/40 bg-[#1b130e] p-6 shadow-2xl">
-            <div className="text-center">
-              <div className="text-[11px] font-bold tracking-[0.26em] uppercase text-[#e8b95b]">RAKAGAME 3D</div>
-              <h2 className="mt-1 font-display text-3xl font-bold text-[#faf3e6]">
-                {cfg.style === 'foot' ? 'Foot Pool 3D' : 'Grand Pool 3D'}
-              </h2>
-              <p className="mt-1 text-xs text-[#bfa98d]">{t.games.pool.tagline}</p>
-            </div>
-
-            <div className="mt-5 space-y-3.5">
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#bfa98d] mb-1.5">
-                  {lang === 'sl' ? 'Slog mize' : 'Table Style'}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['cue', 'foot'] as PoolStyle[]).map((st) => (
-                    <button
-                      key={st}
-                      onClick={() => {
-                        Snd.init();
-                        Snd.click();
-                        setCfg((c) => ({ ...c, style: st }));
-                      }}
-                      className={`rounded-xl border py-2.5 px-3 text-xs font-bold transition cursor-pointer ${
-                        cfg.style === st
-                          ? 'border-[#e8b95b] bg-[#e8b95b]/18 text-[#fbe19e]'
-                          : 'border-[#e8b95b]/20 bg-[#120c08] text-[#bfa98d]'
-                      }`}
-                    >
-                      {st === 'cue'
-                        ? lang === 'sl'
-                          ? 'Biljard s palico'
-                          : 'Cue Pool'
-                        : 'Foot Pool'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#bfa98d] mb-1.5">
-                  {lang === 'sl' ? 'Nasprotnik' : 'Opponent'}
-                </div>
-                <div className="flex rounded-xl bg-[#120c08] p-1 border border-[#e8b95b]/20">
-                  <button
-                    onClick={() => setCfg((c) => ({ ...c, mode: 'ai' }))}
-                    className={`flex-1 py-2 text-xs font-bold rounded-lg cursor-pointer ${
-                      cfg.mode === 'ai' ? 'bg-[#e8b95b] text-[#1a1108]' : 'text-[#bfa98d]'
-                    }`}
-                  >
-                    {lang === 'sl' ? 'Proti računalniku' : 'vs Computer'}
-                  </button>
-                  <button
-                    onClick={() => setCfg((c) => ({ ...c, mode: 'pvp' }))}
-                    className={`flex-1 py-2 text-xs font-bold rounded-lg cursor-pointer ${
-                      cfg.mode === 'pvp' ? 'bg-[#e8b95b] text-[#1a1108]' : 'text-[#bfa98d]'
-                    }`}
-                  >
-                    {lang === 'sl' ? '2 igralca' : '2 Players'}
-                  </button>
-                </div>
-              </div>
-
-              {cfg.mode === 'ai' && (
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#bfa98d] mb-1.5">
-                    {lang === 'sl' ? 'Težavnost AI' : 'AI Difficulty'}
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#120c08] p-1 border border-[#e8b95b]/20">
-                    {([1, 2, 3] as const).map((lv) => (
-                      <button
-                        key={lv}
-                        onClick={() => setCfg((c) => ({ ...c, lvl: lv }))}
-                        className={`py-1.5 text-xs font-bold rounded-lg cursor-pointer ${
-                          cfg.lvl === lv ? 'bg-[#e8b95b] text-[#1a1108]' : 'text-[#bfa98d]'
-                        }`}
-                      >
-                        {lv === 1
-                          ? lang === 'sl'
-                            ? 'Lahko'
-                            : 'Easy'
-                          : lv === 2
-                          ? lang === 'sl'
-                            ? 'Srednje'
-                            : 'Medium'
-                          : lang === 'sl'
-                          ? 'Mojster'
-                          : 'Pro'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-6 flex gap-2.5">
-              <button
-                onClick={() => {
-                  Snd.init();
-                  startNewGame(cfg);
-                }}
-                className="flex-1 rounded-xl bg-gradient-to-b from-[#f7dc96] to-[#d49e3d] py-3 text-sm font-extrabold text-[#1a1108] shadow-lg hover:brightness-105 transition cursor-pointer"
-              >
-                {t.startMatch}
-              </button>
-              <button
-                onClick={() => setShowSetup(false)}
-                className="rounded-xl border border-[#e8b95b]/30 px-4 py-3 text-xs font-bold text-[#d8c4a8] hover:border-[#e8b95b] cursor-pointer"
-              >
-                {t.close}
-              </button>
-            </div>
-          </div>
-        </div>
+        <MatchSheet
+          lang={lang}
+          title={draft.style === 'foot' ? (sl ? 'Nožni biljard' : 'Foot pool') : sl ? 'Biljard' : 'Pool'}
+          changed={JSON.stringify(draft) !== JSON.stringify(cfg)}
+          onClose={() => setShowSetup(false)}
+          onStart={() => startNewGame(draft)}
+          onHome={onExit}
+        >
+          <Seg
+            label={sl ? 'Nasprotnik' : 'Opponent'}
+            value={draft.mode}
+            options={[['ai', sl ? 'Proti rivalu' : 'Versus rival'], ['pvp', sl ? 'V dvoje' : 'Two players']]}
+            onChange={(mode) => setDraft({ ...draft, mode })}
+          />
+          {draft.mode === 'ai' && (
+            <RivalPick lang={lang} list={RIVALS.pool} value={draft.lvl - 1} onChange={(i) => setDraft({ ...draft, lvl: (i + 1) as 1 | 2 | 3 })} />
+          )}
+          <Field label={sl ? 'Miza' : 'Table'}>
+            <Seg label={sl ? 'Miza' : 'Table'} value={draft.style} options={[['cue', sl ? 'S palico' : 'With a cue'], ['foot', sl ? 'Z nogo' : 'With your foot']]} onChange={(style) => setDraft({ ...draft, style })} />
+          </Field>
+        </MatchSheet>
       )}
 
-      {/* Win Modal */}
-      {winner && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0d0805]/84 p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-[#e8b95b]/50 bg-[#1b130e] p-6 text-center shadow-2xl">
-            <Trophy className="w-10 h-10 text-[#e8b95b] mx-auto" />
-            <div className="mt-2 text-[11px] font-bold tracking-[0.26em] uppercase text-[#4ff2b1]">
-              {lang === 'sl' ? 'ZMAGA V PARTIJI' : 'RACK CLEARED'}
-            </div>
-            <h2 className="mt-1 font-display text-3xl font-bold text-[#fbe19e]">{winner.name}</h2>
-            <p className="mt-2 text-xs text-[#cbb89e]">{winner.reason}</p>
-            <div className="mt-5 flex gap-2.5">
-              <button
-                onClick={() => startNewGame(cfg)}
-                className="flex-1 rounded-xl bg-gradient-to-b from-[#f7dc96] to-[#d49e3d] py-3 text-sm font-extrabold text-[#1a1108] cursor-pointer"
-              >
-                {t.playAgain}
-              </button>
-              <button
-                onClick={() => {
-                  setWinner(null);
-                  setShowSetup(true);
-                }}
-                className="rounded-xl border border-[#e8b95b]/35 px-4 py-3 text-xs font-bold text-[#e8b95b] cursor-pointer"
-              >
-                {t.changeSetup}
-              </button>
-            </div>
-          </div>
-        </div>
+      {end && (
+        <EndSheet
+          lang={lang}
+          game="pool"
+          info={end}
+          rival={vsAi ? rival : undefined}
+          next={vsAi ? RIVALS.pool[cfg.lvl] : undefined}
+          onAgain={() => startNewGame(cfg)}
+          onNext={() => startNewGame({ ...cfg, lvl: (cfg.lvl + 1) as 2 | 3 })}
+          onHome={onExit}
+        />
       )}
     </div>
   );

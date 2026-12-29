@@ -1,5 +1,6 @@
 import { rxOn } from '../../engine/rxShop';
 import * as THREE from 'three';
+import { applyOffset, FitGoal, fitView } from '../../engine/fitCamera';
 import {
   createContactShadowTexture,
   createFeltTexture,
@@ -61,10 +62,17 @@ export class PoolScene3D {
 
   private camPos = new THREE.Vector3(0, 7.6, 6.2);
   private camLook = new THREE.Vector3(0, 0, 0);
+  private goal: FitGoal | null = null;
+  private off = { x: 0, y: 0 };
+
 
   private raycaster = new THREE.Raycaster();
   private tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private dragMode: 'none' | 'aim' | 'place' = 'none';
+  private shadowTex?: THREE.CanvasTexture;
+  private lastAng = 0;
+  private moved = 0;
+  private downAt: [number, number] | null = null;
 
   private callbacks: PoolSceneCallbacks;
   private container: HTMLElement;
@@ -78,7 +86,7 @@ export class PoolScene3D {
     this.style = style;
     this.callbacks = callbacks;
 
-    this.studio = createStudioRenderer(container, style === 'foot' ? 0x101d15 : 0x160f0a, 0.025);
+    this.studio = createStudioRenderer(container, style === 'foot' ? 0x23452b : 0x43261c, 0.02);
     const { scene, renderer } = this.studio;
 
     const w = Math.max(1, container.clientWidth);
@@ -184,7 +192,7 @@ export class PoolScene3D {
 
     // Floor beneath the table
     const floorMat = new THREE.MeshStandardMaterial({
-      color: foot ? 0x16291b : 0x1f140d,
+      color: foot ? 0x2f5a38 : 0x5a3324,
       roughness: 0.85,
       metalness: 0.04,
     });
@@ -432,6 +440,7 @@ export class PoolScene3D {
 
   public setCameraMode(mode: PoolCamMode): void {
     this.camMode = mode;
+    this.frame();
   }
 
   public triggerStrikeAnim(): void {
@@ -456,7 +465,8 @@ export class PoolScene3D {
     this.isAiTurn = state.isAiTurn;
 
     const brWorld = getPoolParams(this.style).br * SCALE;
-    const shadowTex = createContactShadowTexture();
+    this.shadowTex ??= createContactShadowTexture();
+    const shadowTex = this.shadowTex;
 
     for (const b of state.balls) {
       let entry = this.ballMeshes.get(b.n);
@@ -624,8 +634,9 @@ export class PoolScene3D {
       return;
     }
     this.dragMode = 'aim';
-    const angle = Math.atan2(ty - cb.y, tx - cb.x);
-    this.callbacks.onAimChange(angle);
+    this.lastAng = Math.atan2(ty - cb.y, tx - cb.x);
+    this.moved = 0;
+    this.downAt = hit;
   };
 
   private onPointerMove = (e: PointerEvent): void => {
@@ -645,13 +656,47 @@ export class PoolScene3D {
       }
       return;
     }
+    // prst vrti smer okoli bele: miren premik je natančnejši od prstnega cilja
     const angle = Math.atan2(ty - cb.y, tx - cb.x);
-    this.callbacks.onAimChange(angle);
+    let d = angle - this.lastAng;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    this.lastAng = angle;
+    this.moved += Math.abs(d);
+    if (this.moved > 0.012) this.callbacks.onAimChange(this.aimAngle + d * 0.75);
   };
 
   private onPointerUp = (): void => {
+    if (this.dragMode === 'aim' && this.moved <= 0.012 && this.downAt && this.phase === 'aim' && !this.isAiTurn) {
+      const cb = this.ballsRef[0];
+      this.callbacks.onAimChange(Math.atan2(this.downAt[1] - cb.y, this.downAt[0] - cb.x));
+    }
     this.dragMode = 'none';
   };
+
+  /** Miza je vedno cela v sliki: pokonci na telefonu jo gledamo po dolgem, ležeče od strani. */
+  private frame(snap = false): void {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    const tall = h > w;
+    const ex = HALF_L + 0.62;
+    const ez = HALF_W + 0.62;
+    const pts: THREE.Vector3[] = [];
+    for (const x of [-ex, ex]) for (const z of [-ez, ez]) pts.push(new THREE.Vector3(x, 0.25, z));
+    const over = this.camMode === 'overhead';
+    const dir = tall
+      ? new THREE.Vector3(over ? -0.001 : -0.42, 1, 0)
+      : new THREE.Vector3(0, 1, over ? 0.001 : 0.82);
+    const low = h < 500;
+    const ins = tall ? { t: 74, r: 66, b: 22, l: 10 } : { t: low ? 62 : 80, r: 70, b: low ? 8 : 26, l: low ? 14 : 40 };
+    this.goal = fitView(pts, new THREE.Vector3(0, 0, 0), dir, this.camera.fov, w, h, ins);
+    const fog = this.studio.scene.fog as THREE.FogExp2 | null;
+    if (fog) fog.density = 0.25 / this.goal.pos.length();
+    if (snap) {
+      this.camPos.copy(this.goal.pos);
+      this.camLook.copy(this.goal.look);
+      this.off = { x: this.goal.ox, y: this.goal.oy };
+    }
+  }
 
   private handleResize(): void {
     const w = Math.max(1, this.container.clientWidth);
@@ -659,6 +704,7 @@ export class PoolScene3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.studio.renderer.setSize(w, h, false);
+    this.frame(true);
   }
 
   private tick = (): void => {
@@ -672,17 +718,16 @@ export class PoolScene3D {
       this.updateAimVisuals();
     }
 
-    // Smooth camera framing adapting to viewport aspect & preset
-    const aspect = this.camera.aspect || 1.6;
-    const portraitMul = aspect < 1.15 ? 1.38 : aspect < 1.45 ? 1.12 : 1;
-    const targetPos =
-      this.camMode === 'overhead'
-        ? new THREE.Vector3(0, 12.6 * portraitMul, 0.05)
-        : new THREE.Vector3(0, 7.2 * portraitMul, 6.4 * portraitMul);
-
-    this.camPos.lerp(targetPos, 1 - Math.exp(-dt * 5));
-    this.camera.position.copy(this.camPos);
-    this.camera.lookAt(0, -0.15, 0);
+    if (this.goal) {
+      const k = 1 - Math.exp(-dt * 6);
+      this.camPos.lerp(this.goal.pos, k);
+      this.camLook.lerp(this.goal.look, k);
+      this.off.x += (this.goal.ox - this.off.x) * k;
+      this.off.y += (this.goal.oy - this.off.y) * k;
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
+      applyOffset(this.camera, this.container.clientWidth, this.container.clientHeight, this.off.x, this.off.y);
+    }
 
     if (this.bihRing.visible) {
       const pulse = 1 + Math.sin(now * 0.006) * 0.08;

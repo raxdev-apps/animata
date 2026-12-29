@@ -306,24 +306,24 @@ export function settlePoolShot(
 
   if (cuePot) {
     foul = true;
-    whySl = 'PREKRŠEK · BELA KROGLA V LUKNJI';
-    whyEn = 'SCRATCH · CUE BALL POTTED';
+    whySl = 'Bela je padla v luknjo';
+    whyEn = 'The cue ball dropped';
   } else if (shotInfo.first == null) {
     foul = true;
-    whySl = 'PREKRŠEK · NOBENA KROGLA NI ZADETA';
-    whyEn = 'FOUL · NO BALL HIT';
+    whySl = 'Nobena krogla ni zadeta';
+    whyEn = 'No ball was hit';
   } else if (P.group) {
     const ft = typeOfBall(shotInfo.first);
     const clearedBefore = remainingInGroup(balls, P.group) + potted.filter((n) => typeOfBall(n) === P.group).length === 0;
     if (ft !== P.group && !(clearedBefore && ft === 'eight')) {
       foul = true;
-      whySl = 'PREKRŠEK · NAPAČNA PRVA KROGLA';
-      whyEn = 'FOUL · WRONG BALL FIRST';
+      whySl = 'Najprej zadeta napačna krogla';
+      whyEn = 'Wrong ball hit first';
     }
   } else if (typeOfBall(shotInfo.first) === 'eight' && !isBreak) {
     foul = true;
-    whySl = 'PREKRŠEK · ZADETA 8-KA';
-    whyEn = 'FOUL · HIT THE 8 FIRST';
+    whySl = 'Najprej zadeta osmica';
+    whyEn = 'The 8 was hit first';
   }
 
   if (eightPot) {
@@ -344,8 +344,8 @@ export function settlePoolShot(
         nextTurn: turn,
         ballInHand: false,
         foul: false,
-        messageSl: '8-KA NA OTVORITVI · PONOVNO POSTAVLJENA',
-        messageEn: '8-BALL ON BREAK · RE-SPOTTED',
+        messageSl: 'Osmica gre nazaj na mizo',
+        messageEn: 'The 8 goes back on the table',
       };
     }
     return {
@@ -365,8 +365,8 @@ export function settlePoolShot(
     const g = typeOfBall(nonCue[0]) as 'solid' | 'stripe';
     P.group = g;
     O.group = g === 'solid' ? 'stripe' : 'solid';
-    assignSl = `${P.name.toUpperCase()} IGRA ${g === 'solid' ? 'POLNE (1–7)' : 'ČRTATE (9–15)'}`;
-    assignEn = `${P.name.toUpperCase()} IS ${g === 'solid' ? 'SOLIDS (1–7)' : 'STRIPES (9–15)'}`;
+    assignSl = `${P.name}: ${g === 'solid' ? 'polne krogle' : 'črtaste krogle'}`;
+    assignEn = `${P.name}: ${g === 'solid' ? 'solids' : 'stripes'}`;
   }
 
   const ownPot = P.group ? potted.some((n) => typeOfBall(n) === P.group) : nonCue.length > 0;
@@ -385,8 +385,8 @@ export function settlePoolShot(
       nextTurn: 1 - turn,
       ballInHand: true,
       foul: true,
-      messageSl: `${whySl} · KROGLA V ROKI`,
-      messageEn: `${whyEn} · BALL IN HAND`,
+      messageSl: whySl,
+      messageEn: whyEn,
     };
   }
 
@@ -449,21 +449,23 @@ function segClear(
   return true;
 }
 
-export function findBestAiShot(
-  balls: PoolBall[],
-  group: BallGroup,
-  params: PoolParams,
-  cx: number,
-  cy: number
-): { score: number; angle: number; pw: number } {
+/** Korak fizike je na vseh napravah enak, zato ima isti udarec povsod isti izid. */
+export const POOL_STEP = 1 / 360;
+
+interface AiShot {
+  score: number;
+  angle: number;
+  pw: number;
+}
+
+function aiCandidates(balls: PoolBall[], group: BallGroup, params: PoolParams, cx: number, cy: number): AiShot[] {
   const { br, pockets } = params;
   const cb = balls[0];
   const cleared = group ? remainingInGroup(balls, group) === 0 : false;
   const own = balls.filter(
     (b) => !b.in && b.n !== 0 && (group ? typeOfBall(b.n) === group || (cleared && b.n === 8) : b.n !== 8)
   );
-
-  let best: { score: number; angle: number; pw: number } | null = null;
+  const out: AiShot[] = [];
   for (const t of own) {
     for (const [px, py] of pockets) {
       const tx = Math.max(2, Math.min(TABLE_L - 2, px));
@@ -484,17 +486,78 @@ export function findBestAiShot(
       if (!segClear(balls, t.x, t.y, tx, ty, [t, cb], br * 1.95)) continue;
       const score = Math.cos(cut) * 3 - ad / TABLE_L - (ud / TABLE_L) * 1.2;
       const pw = Math.max(0.24, Math.min(0.92, 0.24 + (ad + ud * 1.6) / (TABLE_L * 1.4) / Math.max(0.35, Math.cos(cut))));
-      if (!best || score > best.score) {
-        best = { score, angle: Math.atan2(ay, ax), pw };
-      }
+      out.push({ score, angle: Math.atan2(ay, ax), pw });
     }
   }
-
-  if (!best && own.length > 0) {
-    const nearest = own.slice().sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy))[0];
-    return { score: -9, angle: Math.atan2(nearest.y - cy, nearest.x - cx), pw: 0.55 };
+  if (!out.length && own.length) {
+    own.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+    for (const n of own.slice(0, 3)) out.push({ score: -9, angle: Math.atan2(n.y - cy, n.x - cx), pw: 0.5 });
   }
-  return best || { score: -10, angle: 0, pw: 0.6 };
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/** Hitra ocena položaja brez poskusa udarca (za postavitev bele krogle). */
+export function findBestAiShot(balls: PoolBall[], group: BallGroup, params: PoolParams, cx: number, cy: number): AiShot {
+  return aiCandidates(balls, group, params, cx, cy)[0] || { score: -10, angle: 0, pw: 0.6 };
+}
+
+/** AI najprej v mislih odigra nekaj udarcev in izbere tistega, ki ne potopi 8-ke ali bele. `depth` = koliko jih preveri. */
+export function planAiShot(
+  balls: PoolBall[],
+  players: PoolPlayer[],
+  turn: number,
+  isBreak: boolean,
+  params: PoolParams,
+  depth: number,
+  err: number
+): AiShot {
+  const cb = balls[0];
+  const group = players[turn].group;
+  const base = aiCandidates(balls, group, params, cb.x, cb.y);
+  if (!base.length) return { score: -10, angle: 0, pw: 0.6 };
+  if (isBreak) return { ...base[0], angle: Math.atan2(TABLE_W / 2 - cb.y, TABLE_L * 0.72 - cb.x), pw: 0.92 };
+  const tries: AiShot[] = [];
+  for (const c of base.slice(0, depth)) {
+    tries.push(c);
+    // pri 8-ki poskusi več moči, da bela ne pade za njo
+    if (depth > 3 && group && remainingInGroup(balls, group) === 0) for (const k of [0.55, 0.7, 0.85, 1.25]) tries.push({ ...c, pw: Math.max(0.16, Math.min(0.95, c.pw * k)) });
+    else if (depth > 4) tries.push({ ...c, pw: Math.max(0.2, c.pw * 0.78) });
+  }
+  if (base[0].score < -5 && depth > 3) for (const d of [-0.05, -0.02, 0.02, 0.05]) tries.push({ ...base[0], angle: base[0].angle + d });
+  let best = tries[0];
+  let bs = -1e9;
+  const cleared = !!group && remainingInGroup(balls, group) === 0;
+  const b8 = balls.find((b) => b.n === 8);
+  for (const c of tries) {
+    let v = c.score;
+    // tudi malo zgrešen udarec ne sme podariti partije
+    for (const off of [0, -err, err]) {
+      const sim = balls.map((b) => ({ ...b }));
+      const ps = players.map((x) => ({ ...x }));
+      const info: ShotInfo = { first: null, potted: [], power: c.pw };
+      sim[0].vx = Math.cos(c.angle + off) * c.pw * params.maxV;
+      sim[0].vy = Math.sin(c.angle + off) * c.pw * params.maxV;
+      let n = 0;
+      do stepPoolPhysics(sim, params, 1 / 180, info);
+      while (isAnyMoving(sim) && ++n < 2600);
+      const r = settlePoolShot(sim, ps, turn, false, info, params.br);
+      const w = off ? 0.5 : 1;
+      if (r.winner === turn) v += 100 * w;
+      else if (r.winner !== undefined) v -= 120 * w;
+      else if (r.foul) v -= 12 * w;
+      else if (r.nextTurn === turn) {
+        v += 8 * w;
+        if (depth > 4 && !off) v += Math.max(-2, findBestAiShot(sim, ps[turn].group, params, sim[0].x, sim[0].y).score);
+      }
+      const e = sim.find((b) => b.n === 8);
+      if (!cleared && b8 && e && !e.in && Math.hypot(e.x - b8.x, e.y - b8.y) > 4) v -= 3 * w;
+    }
+    if (v > bs) {
+      bs = v;
+      best = c;
+    }
+  }
+  return best;
 }
 
 export function aimAtNearestTarget(balls: PoolBall[], group: BallGroup): number {

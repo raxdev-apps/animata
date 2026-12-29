@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyOffset, FitGoal, fitView } from '../engine/fitCamera';
 import {
   createContactShadowTexture,
   createFeltTexture,
@@ -12,7 +13,9 @@ import {
 
 export type HubGameId = 'darts' | 'chess' | 'pool' | 'golf';
 
-const GAME_ORDER: HubGameId[] = ['darts', 'chess', 'pool', 'golf'];
+const GAME_ORDER: HubGameId[] = ['pool', 'darts', 'golf', 'chess'];
+/** Barva sobe: vsaka igra ima svojo. */
+const ROOM: Record<HubGameId, number> = { pool: 0x0f5a46, darts: 0x8a2530, golf: 0x3f7fb0, chess: 0x8a5a36 };
 
 export class HubScene {
   private studio: StudioContext;
@@ -28,26 +31,25 @@ export class HubScene {
   private active = true;
   private frameId = 0;
   private lastTime = performance.now();
-  private viewMode: 'title' | 'menu' = 'title';
   private focusedGame: HubGameId = 'darts';
   private pointerX = 0;
   private pointerY = 0;
 
-  private camPosTarget = new THREE.Vector3(0, 3.1, 8.6);
-  private camLookTarget = new THREE.Vector3(0, 0.9, 0);
-  private camLookCurrent = new THREE.Vector3(0, 0.9, 0);
+  private tint = new THREE.Color();
+  private floorMat!: THREE.MeshStandardMaterial;
+  private colMat!: THREE.MeshStandardMaterial;
   private carouselRotTarget = 0;
 
   private ro: ResizeObserver;
 
   constructor(private container: HTMLElement) {
-    this.studio = createStudioRenderer(container, 0x16100c, 0.042);
+    this.studio = createStudioRenderer(container, ROOM.pool, 0.05);
     const { scene, renderer } = this.studio;
 
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 80);
-    this.camera.position.copy(this.camPosTarget);
+    this.camera.position.set(0, 2.6, 9);
 
     // Warm Golden Hour 3-point studio lighting + cool dusk hemisphere fill
     const hemi = new THREE.HemisphereLight(0xc8d8f0, 0x3b2214, 0.65);
@@ -77,11 +79,9 @@ export class HubScene {
     scene.add(warmFill);
 
     // Grand lounge circular timber floor + brass inlay ring
-    const walnutTex = createWalnutTexture(renderer, 0);
-    walnutTex.repeat.set(6, 6);
     const floor = new THREE.Mesh(
       new THREE.CylinderGeometry(18, 18, 0.4, 64),
-      new THREE.MeshStandardMaterial({ map: walnutTex, roughness: 0.42, metalness: 0.08 })
+      (this.floorMat = new THREE.MeshStandardMaterial({ color: ROOM.pool, roughness: 0.75, metalness: 0.02 }))
     );
     floor.position.y = -0.2;
     floor.receiveShadow = true;
@@ -92,19 +92,9 @@ export class HubScene {
       roughness: 0.24,
       metalness: 0.88,
     });
-    const inlayRing = new THREE.Mesh(new THREE.RingGeometry(4.35, 4.46, 80), brassMat);
-    inlayRing.rotation.x = -Math.PI / 2;
-    inlayRing.position.y = 0.015;
-    scene.add(inlayRing);
-
-    const outerRing = new THREE.Mesh(new THREE.RingGeometry(7.6, 7.68, 80), brassMat);
-    outerRing.rotation.x = -Math.PI / 2;
-    outerRing.position.y = 0.015;
-    scene.add(outerRing);
-
     // Subtle warm architectural background columns
     const colGeo = new THREE.CylinderGeometry(0.28, 0.34, 9, 16);
-    const colMat = new THREE.MeshStandardMaterial({ color: 0x261a13, roughness: 0.65, metalness: 0.1 });
+    const colMat = this.colMat = new THREE.MeshStandardMaterial({ color: 0x261a13, roughness: 0.65, metalness: 0.1 });
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + 0.35;
       const col = new THREE.Mesh(colGeo, colMat);
@@ -557,27 +547,34 @@ export class HubScene {
     return root;
   }
 
-  public setMode(mode: 'title' | 'menu'): void {
-    this.viewMode = mode;
-    this.updateTargets();
-  }
+  private goal: FitGoal | null = null;
+  private off = { x: 0, y: 0 };
+  private room = new THREE.Color(ROOM.pool);
+  private look = new THREE.Vector3(0, 1, 3.2);
 
-  public focusGame(id: HubGameId): void {
+  public focusGame(id: HubGameId, snap = false): void {
     this.focusedGame = id;
-    const idx = GAME_ORDER.indexOf(id);
-    this.carouselRotTarget = -(idx / 4) * Math.PI * 2;
-    this.updateTargets();
+    this.carouselRotTarget = -(GAME_ORDER.indexOf(id) / 4) * Math.PI * 2;
+    this.frame();
+    if (snap && this.goal) {
+      this.carousel.rotation.y = this.carouselRotTarget;
+      this.room.setHex(ROOM[id]);
+      this.camera.position.copy(this.goal.pos);
+      this.look.copy(this.goal.look);
+      this.off = { x: this.goal.ox, y: this.goal.oy };
+    }
   }
 
-  private updateTargets(): void {
-    if (this.viewMode === 'title') {
-      this.camPosTarget.set(0, 3.2, 8.8);
-      this.camLookTarget.set(0, 1.05, 0);
-    } else {
-      // Frame the active 3D sculpture cleanly in the upper-right / center stage
-      this.camPosTarget.set(0.35, 2.25, 6.25);
-      this.camLookTarget.set(0, 0.95, 2.4);
-    }
+  /** Izbrana igra stoji nad napisom in gumbom, na širokem zaslonu desno od njiju. */
+  private frame(): void {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    const pts: THREE.Vector3[] = [];
+    for (const x of [-1.35, 1.35]) for (const y of [0.05, 2.75]) pts.push(new THREE.Vector3(x, y, 3.2));
+    pts.push(new THREE.Vector3(0, 0, 4.55));
+    const wide = w > h;
+    const ins = wide ? { t: 70, r: 40, b: 30, l: Math.min(430, w * 0.45) } : { t: 118, r: 18, b: Math.min(405, h * 0.48), l: 18 };
+    this.goal = fitView(pts, new THREE.Vector3(0, 1.2, 3.2), new THREE.Vector3(0, 0.26, 1), this.camera.fov, w, h, ins);
   }
 
   private onPointerMove = (e: PointerEvent) => {
@@ -591,6 +588,7 @@ export class HubScene {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.studio.renderer.setSize(w, h, false);
+    this.frame();
   }
 
   private tick = (): void => {
@@ -600,21 +598,21 @@ export class HubScene {
     this.lastTime = now;
     const t = now / 1000;
 
-    if (this.viewMode === 'title') {
-      this.carousel.rotation.y += dt * 0.18;
-    } else {
-      // Shortest angular path to target rotation
-      let diff = this.carouselRotTarget - this.carousel.rotation.y;
-      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      this.carousel.rotation.y += diff * (1 - Math.exp(-5.5 * dt));
-    }
+    let diff = this.carouselRotTarget - this.carousel.rotation.y;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    this.carousel.rotation.y += diff * (1 - Math.exp(-7 * dt));
 
     // Gentle plinth idle rotation
     GAME_ORDER.forEach((id, i) => {
       const p = this.plinths[id];
       const baseAngle = (i / 4) * Math.PI * 2;
-      const spin = this.viewMode === 'menu' && id === this.focusedGame ? Math.sin(t * 0.7) * 0.35 : 0;
+      const spin = id === this.focusedGame ? Math.sin(t * 0.7) * 0.35 : 0;
       p.rotation.y = THREE.MathUtils.damp(p.rotation.y, baseAngle + spin, 4, dt);
+      // zadnji podstavek se umakne, da je pogled miren
+      const front = Math.cos(baseAngle + this.carousel.rotation.y);
+      const sc = THREE.MathUtils.smoothstep(front, -0.95, -0.35);
+      p.visible = sc > 0.02;
+      p.scale.setScalar(Math.max(0.02, sc));
     });
 
     if (this.dartWheelGroup) {
@@ -640,17 +638,21 @@ export class HubScene {
     }
     this.motes.instanceMatrix.needsUpdate = true;
 
-    // Damped camera parallax
-    const px = this.camPosTarget.x + this.pointerX * 0.38;
-    const py = this.camPosTarget.y - this.pointerY * 0.18;
-    this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, px, 4.5, dt);
-    this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, py, 4.5, dt);
-    this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, this.camPosTarget.z, 4.5, dt);
-
-    this.camLookCurrent.x = THREE.MathUtils.damp(this.camLookCurrent.x, this.camLookTarget.x, 4.5, dt);
-    this.camLookCurrent.y = THREE.MathUtils.damp(this.camLookCurrent.y, this.camLookTarget.y, 4.5, dt);
-    this.camLookCurrent.z = THREE.MathUtils.damp(this.camLookCurrent.z, this.camLookTarget.z, 4.5, dt);
-    this.camera.lookAt(this.camLookCurrent);
+    const k = 1 - Math.exp(-6 * dt);
+    this.room.lerp(this.tint.setHex(ROOM[this.focusedGame]), k);
+    (this.studio.scene.background as THREE.Color).copy(this.room);
+    this.studio.scene.fog?.color.copy(this.room);
+    this.floorMat.color.copy(this.room).multiplyScalar(1.15);
+    this.colMat.color.copy(this.room).multiplyScalar(0.8);
+    if (this.goal) {
+      this.camera.position.lerp(this.goal.pos, k);
+      this.look.lerp(this.goal.look, k);
+      this.off.x += (this.goal.ox - this.off.x) * k;
+      this.off.y += (this.goal.oy - this.off.y) * k;
+    }
+    this.camera.lookAt(this.look);
+    // rahel zamik za miško
+    applyOffset(this.camera, this.container.clientWidth, this.container.clientHeight, this.off.x + this.pointerX * 10, this.off.y + this.pointerY * 6);
 
     this.studio.renderer.render(this.studio.scene, this.camera);
     scheduleNextFrame(

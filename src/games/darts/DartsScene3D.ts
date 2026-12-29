@@ -1,5 +1,6 @@
 import { rxOn } from '../../engine/rxShop';
 import * as THREE from 'three';
+import { applyOffset, FitGoal, fitView } from '../../engine/fitCamera';
 import {
   createStudioRenderer,
   createWalnutTexture,
@@ -106,12 +107,14 @@ export class DartsScene3D {
   private lastTs = performance.now();
   private resizeObs: ResizeObserver;
   private container: HTMLElement;
+  private goal: FitGoal | null = null;
+  private wallMat!: THREE.MeshStandardMaterial;
 
   constructor(container: HTMLElement, callbacks: DartsSceneCallbacks) {
     this.container = container;
     this.callbacks = callbacks;
 
-    this.studio = createStudioRenderer(container, VENUES.lounge.bgHex, 0.045);
+    this.studio = createStudioRenderer(container, VENUES.lounge.bgHex, 0.012);
     const { scene, renderer } = this.studio;
 
     const w = Math.max(1, container.clientWidth);
@@ -278,11 +281,11 @@ export class DartsScene3D {
     const g = new THREE.Group();
     const walnut = createWalnutTexture(renderer, 0);
     const woodMat = new THREE.MeshStandardMaterial({ map: walnut, roughness: 0.42, metalness: 0.06 });
-    const darkFeltMat = new THREE.MeshStandardMaterial({ color: 0x1e140e, roughness: 0.9, metalness: 0.02 });
+    const darkFeltMat = this.wallMat = new THREE.MeshStandardMaterial({ color: 0x6b2a30, roughness: 0.95, metalness: 0.02 });
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xdfb154, roughness: 0.28, metalness: 0.84 });
 
     // Recessed back panel wall
-    const back = new THREE.Mesh(new THREE.BoxGeometry(16, 11, 0.3), darkFeltMat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(40, 30, 0.3), darkFeltMat);
     back.position.set(0, 0, -0.75);
     back.receiveShadow = !isSoftwareGl;
     g.add(back);
@@ -425,6 +428,7 @@ export class DartsScene3D {
     this.venueId = id;
     const v = VENUES[id];
     this.studio.scene.background = new THREE.Color(v.bgHex);
+    this.wallMat.color.setHex(v.bgHex).multiplyScalar(1.5);
     if (this.studio.scene.fog instanceof THREE.FogExp2) {
       this.studio.scene.fog.color.setHex(v.fogHex);
     }
@@ -612,15 +616,19 @@ export class DartsScene3D {
     }
   }
 
+  /** Cela tarča je vedno vidna med semaforjem in gumbom. */
   private handleResize(): void {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
-    // Pull back slightly on portrait screens so full wheel fits comfortably
-    const baseZ = w / h < 0.85 ? 9.6 : w / h < 1.15 ? 8.3 : 7.2;
-    this.camera.userData.baseZ = baseZ;
+    const R = BOARD_R * RIM * 1.03;
+    const pts = Array.from({ length: 16 }, (_, i) => new THREE.Vector3(Math.cos((i / 16) * TAU) * R, Math.sin((i / 16) * TAU) * R, 0));
+    const low = h < 500;
+    const ins = h > w ? { t: 128, r: 8, b: 86, l: 8 } : { t: low ? 62 : 124, r: 20, b: low ? 10 : 88, l: 20 };
+    this.goal = fitView(pts, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.012, 1), 40, w, h, ins);
     this.camera.updateProjectionMatrix();
     this.studio.renderer.setSize(w, h, false);
+    applyOffset(this.camera, w, h, this.goal.ox, this.goal.oy);
   }
 
   private tick = (): void => {
@@ -757,16 +765,16 @@ export class DartsScene3D {
     this.ambientInst.instanceMatrix.needsUpdate = true;
 
     // Smooth camera focus zoom + gentle micro-shake
-    const baseZ = (this.camera.userData.baseZ as number) || 7.2;
-    const targetFov = this.focusActive ? 30 : 40;
+    const baseZ = this.goal?.pos.z ?? 7.2;
+    const targetFov = this.focusActive ? 33 : 40;
     this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-dt * 7));
     this.camera.updateProjectionMatrix();
 
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 0.65);
     const shX = (Math.random() - 0.5) * this.shake;
     const shY = (Math.random() - 0.5) * this.shake;
-    this.camera.position.set(shX, 0.12 + shY, baseZ);
-    this.camera.lookAt(0, 0.05, 0);
+    this.camera.position.set(shX, (this.goal?.pos.y ?? 0) + shY, baseZ);
+    this.camera.lookAt(0, 0, 0);
 
     this.studio.renderer.render(this.studio.scene, this.camera);
     scheduleNextFrame(

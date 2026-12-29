@@ -135,8 +135,8 @@ export const VENUES: Record<VenueId, VenueDef> = {
     tagEn: 'Calm air',
     sway: 0.018,
     hasWind: false,
-    bgHex: 0x1a110b,
-    fogHex: 0x1a110b,
+    bgHex: 0x4a1c22,
+    fogHex: 0x4a1c22,
     keyHex: 0xffdfad,
     rimHex: 0xf59e42,
     particleHex: 0xf6d486,
@@ -149,8 +149,8 @@ export const VENUES: Record<VenueId, VenueDef> = {
     tagEn: 'Crowd buzz',
     sway: 0.032,
     hasWind: false,
-    bgHex: 0x1c1018,
-    fogHex: 0x1c1018,
+    bgHex: 0x48204a,
+    fogHex: 0x48204a,
     keyHex: 0xffd1a8,
     rimHex: 0xf4687d,
     particleHex: 0xffb38a,
@@ -163,8 +163,8 @@ export const VENUES: Record<VenueId, VenueDef> = {
     tagEn: 'Sea breeze',
     sway: 0.025,
     hasWind: true,
-    bgHex: 0x261614,
-    fogHex: 0x261614,
+    bgHex: 0x9a4a35,
+    fogHex: 0x9a4a35,
     keyHex: 0xffc682,
     rimHex: 0x4cc3c7,
     particleHex: 0xffe4b8,
@@ -177,8 +177,8 @@ export const VENUES: Record<VenueId, VenueDef> = {
     tagEn: 'Crisp mountain sway',
     sway: 0.044,
     hasWind: false,
-    bgHex: 0x13171d,
-    fogHex: 0x13171d,
+    bgHex: 0x35506b,
+    fogHex: 0x35506b,
     keyHex: 0xffe4c4,
     rimHex: 0x89c4f4,
     particleHex: 0xeef7ff,
@@ -196,11 +196,14 @@ export interface AiLevelDef {
   strat: 'single' | 'mixed' | 'triple';
 }
 
+/** Povprečje na tri puščice na navadni tarči je približno 35, 50, 65 in 85. Na ruleti so polja višja, zato je roka tam manj natančna. */
+export const aiSigma = (wheel: WheelId, lv: AiLevelId): number => AI_LEVELS[lv].sigma * (wheel === 'roulette' ? 1.22 : 1);
+
 export const AI_LEVELS: Record<AiLevelId, AiLevelDef> = {
-  rookie: { id: 'rookie', labelSl: 'Začetnik', labelEn: 'Rookie', stars: 1, sigma: 0.145, timing: 0.16, windComp: 0.3, strat: 'single' },
-  club: { id: 'club', labelSl: 'Klubski', labelEn: 'Club', stars: 2, sigma: 0.095, timing: 0.1, windComp: 0.65, strat: 'mixed' },
-  pro: { id: 'pro', labelSl: 'Mojster', labelEn: 'Pro', stars: 3, sigma: 0.06, timing: 0.055, windComp: 0.85, strat: 'triple' },
-  champion: { id: 'champion', labelSl: 'Šampion', labelEn: 'Champion', stars: 4, sigma: 0.042, timing: 0.03, windComp: 0.95, strat: 'triple' },
+  rookie: { id: 'rookie', labelSl: 'Začetnik', labelEn: 'Rookie', stars: 1, sigma: 0.165, timing: 0.16, windComp: 0.3, strat: 'single' },
+  club: { id: 'club', labelSl: 'Klubski', labelEn: 'Club', stars: 2, sigma: 0.104, timing: 0.1, windComp: 0.65, strat: 'mixed' },
+  pro: { id: 'pro', labelSl: 'Mojster', labelEn: 'Pro', stars: 3, sigma: 0.088, timing: 0.055, windComp: 0.85, strat: 'triple' },
+  champion: { id: 'champion', labelSl: 'Šampion', labelEn: 'Champion', stars: 4, sigma: 0.066, timing: 0.03, windComp: 0.95, strat: 'triple' },
 };
 
 export const PCOLORS = ['#2dd496', '#f2656d', '#e8b95b', '#62b6ff'];
@@ -246,7 +249,7 @@ export function evalLocal3D(wheelId: WheelId, nx: number, ny: number, zeroBonus:
   const zp = zeroBonus ? 25 : 0;
 
   if (d > 1) {
-    return { miss: true, kind: 'miss', num: 0, mult: 0, pts: 0, label: 'MISS', isDouble: false };
+    return { miss: true, kind: 'miss', num: 0, mult: 0, pts: 0, label: '✕', isDouble: false };
   }
 
   let prev = 0;

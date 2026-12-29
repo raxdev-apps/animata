@@ -53,6 +53,7 @@ export function createStudioRenderer(container: HTMLElement, bgHex = 0x16100c, f
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envRt = pmrem.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = envRt.texture;
+  scene.environmentIntensity = 0.5; // močnejša odbita svetloba je barve izprala
   pmrem.dispose();
 
   const dispose = () => {

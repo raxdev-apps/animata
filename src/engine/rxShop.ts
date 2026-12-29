@@ -41,8 +41,8 @@ export function initRxShop(lang: () => Lang, say: (m: string) => void): void {
   const w = window as unknown as RxWindow;
   if (shop || !w.RXShop) return;
   w.RX_ECONOMY_APP = {
-    sl: ['mRX zaslužiš z vsako odigrano partijo, za zmago več.', 'Oprema je samo za videz. Prednosti v igri ne moreš kupiti.', 'Zlate puščice in žogica so brezplačne po 7 dneh igranja, modra miza po 14.', 'Za najvišjo stopnjo v klubu dobiš 10 💎.'],
-    en: ['You earn mRX with every match you play, and more when you win.', 'Gear only changes the look. You can’t buy an advantage.', 'Golden darts and ball are free after 7 days of play, the blue table after 14.', 'The top club rank gives you 10 💎.'],
+    sl: ['mRX zaslužiš z vsako odigrano partijo, za zmago več. Igra dveh na isti napravi prinese manj.', 'Oprema je samo za videz. Prednosti v igri ne moreš kupiti.', 'Zlate puščice in žogica so brezplačne po 7 dneh igranja, modra miza po 14.', 'Za najvišjo stopnjo v klubu dobiš 10 💎.'],
+    en: ['You earn mRX with every match you play, and more when you win. Two players on one device earn less.', 'Gear only changes the look. You can’t buy an advantage.', 'Golden darts and ball are free after 7 days of play, the blue table after 14.', 'The top club rank gives you 10 💎.'],
   };
   try {
     shop = w.RXShop.init({
@@ -71,8 +71,9 @@ export function initRxShop(lang: () => Lang, say: (m: string) => void): void {
 export const rxOn = (id: string): boolean => !!shop?.active(id);
 export const rxReady = (): boolean => !!shop;
 export const openRxShop = (): void => shop?.open('shop');
-/** Odigrana partija: zmaga prinese več. Najvišja stopnja v klubu je enkratni velik dosežek. */
-export function rxMatch(won: boolean, topRank: boolean): void {
-  shop?.earn(won ? 250 : 120);
+/** Odigrana partija. Vrne, koliko mRX je res dodanih (skupna trgovina omeji uro in dan). Najvišja stopnja je enkratni velik dosežek. */
+export function rxMatch(mrx: number, topRank: boolean): number {
+  const got = shop?.earn(mrx) ?? 0;
   if (topRank) shop?.big('najvisja_stopnja');
+  return got;
 }
