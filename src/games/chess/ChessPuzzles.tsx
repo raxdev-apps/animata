@@ -233,8 +233,8 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
           label={L('Zamenjaj pogled', 'Change view')}
           onClick={() => {
             tap();
-            const o: ChessCamPreset[] = ['classic', 'overhead', 'dramatic'];
-            const v = o[(o.indexOf(view) + 1) % 3];
+            const o: ChessCamPreset[] = ['classic', 'overhead'];
+            const v = o[(o.indexOf(view) + 1) % 2];
             setView(v);
             saveCfg(VIEW_KEY, { v });
             scene.current?.applyCameraPreset(v, true);

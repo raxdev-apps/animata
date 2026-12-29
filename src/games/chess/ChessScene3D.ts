@@ -539,7 +539,8 @@ export class ChessScene3D {
   ): void {
     if (this.flip !== flip) {
       this.flip = flip;
-      this.applyCameraPreset(this.camPreset, true);
+      // brez prehoda: kamera pri pogledu od zgoraj ne more čez navpičnico
+      this.applyCameraPreset(this.camPreset, false);
     }
 
     this.last = state;

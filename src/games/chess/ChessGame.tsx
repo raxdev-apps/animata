@@ -513,8 +513,8 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
 
   const nextView = () => {
     tap();
-    const order: ChessCamPreset[] = ['classic', 'overhead', 'dramatic'];
-    const v = order[(order.indexOf(view) + 1) % 3];
+    const order: ChessCamPreset[] = ['classic', 'overhead'];
+    const v = order[(order.indexOf(view) + 1) % 2];
     setView(v);
     saveCfg(VIEW_KEY, { v });
     scene.current?.applyCameraPreset(v, true);
