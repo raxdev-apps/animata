@@ -22,6 +22,7 @@ import { ChessCamPreset, ChessScene3D } from './ChessScene3D';
 
 interface Props {
   lang: Lang;
+  friends?: boolean;
   onHome: () => void;
 }
 
@@ -38,14 +39,14 @@ interface HistEntry {
   capsB: number;
 }
 
-export const ChessGame: React.FC<Props> = ({ lang, onHome }) => {
+export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) => {
   const sl = lang === 'sl';
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ChessScene3D | null>(null);
 
   const [cfg, setCfg] = useState<ChessConfig>(() => {
     try {
-      return { mode: 'ai', side: 'w', ...JSON.parse(localStorage.getItem('raka-chess-v2') || '{}'), lvl: (firstUnbeaten(RIVALS.chess) + 1) as 1 | 2 | 3 };
+      return { side: 'w', ...JSON.parse(localStorage.getItem('raka-chess-v2') || '{}'), mode: friends ? 'pvp' : 'ai', lvl: (firstUnbeaten(RIVALS.chess) + 1) as 1 | 2 | 3 };
     } catch {
       return { mode: 'ai', lvl: 1, side: 'w' };
     }

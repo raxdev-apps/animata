@@ -13,7 +13,7 @@ import {
 
 export type HubGameId = 'darts' | 'chess' | 'pool' | 'golf';
 
-const GAME_ORDER: HubGameId[] = ['pool', 'darts', 'golf', 'chess'];
+const GAME_ORDER: HubGameId[] = ['darts', 'chess'];
 /** Barva sobe: vsaka igra ima svojo. */
 const ROOM: Record<HubGameId, number> = { pool: 0x0f5a46, darts: 0x8a2530, golf: 0x3f7fb0, chess: 0x8a5a36 };
 
@@ -21,7 +21,7 @@ export class HubScene {
   private studio: StudioContext;
   private camera: THREE.PerspectiveCamera;
   private carousel = new THREE.Group();
-  private plinths: Record<HubGameId, THREE.Group>;
+  private plinths: Partial<Record<HubGameId, THREE.Group>>;
   private motes: THREE.InstancedMesh;
   private moteData: { x: number; y: number; z: number; sp: number; ph: number; s: number }[] = [];
   private dummy = new THREE.Object3D();
@@ -43,7 +43,7 @@ export class HubScene {
   private ro: ResizeObserver;
 
   constructor(private container: HTMLElement) {
-    this.studio = createStudioRenderer(container, ROOM.pool, 0.05);
+    this.studio = createStudioRenderer(container, ROOM.darts, 0.05);
     const { scene, renderer } = this.studio;
 
     const w = Math.max(1, container.clientWidth);
@@ -81,7 +81,7 @@ export class HubScene {
     // Grand lounge circular timber floor + brass inlay ring
     const floor = new THREE.Mesh(
       new THREE.CylinderGeometry(18, 18, 0.4, 64),
-      (this.floorMat = new THREE.MeshStandardMaterial({ color: ROOM.pool, roughness: 0.75, metalness: 0.02 }))
+      (this.floorMat = new THREE.MeshStandardMaterial({ color: ROOM.darts, roughness: 0.75, metalness: 0.02 }))
     );
     floor.position.y = -0.2;
     floor.receiveShadow = true;
@@ -110,13 +110,11 @@ export class HubScene {
     this.plinths = {
       darts: this.buildPlinth(plinthWalnut, brassMat, shadowTex, this.buildDartsSculpture(renderer, brassMat)),
       chess: this.buildPlinth(plinthWalnut, brassMat, shadowTex, this.buildChessSculpture(renderer, brassMat)),
-      pool: this.buildPlinth(plinthWalnut, brassMat, shadowTex, this.buildPoolSculpture(renderer, brassMat)),
-      golf: this.buildPlinth(plinthWalnut, brassMat, shadowTex, this.buildGolfSculpture(renderer, brassMat)),
     };
 
     GAME_ORDER.forEach((id, i) => {
-      const angle = (i / 4) * Math.PI * 2;
-      const g = this.plinths[id];
+      const angle = (i / GAME_ORDER.length) * Math.PI * 2;
+      const g = this.plinths[id]!;
       g.position.set(Math.sin(angle) * radius, 0, Math.cos(angle) * radius);
       g.rotation.y = angle;
       this.carousel.add(g);
@@ -549,12 +547,12 @@ export class HubScene {
 
   private goal: FitGoal | null = null;
   private off = { x: 0, y: 0 };
-  private room = new THREE.Color(ROOM.pool);
+  private room = new THREE.Color(ROOM.darts);
   private look = new THREE.Vector3(0, 1, 3.2);
 
   public focusGame(id: HubGameId, snap = false): void {
     this.focusedGame = id;
-    this.carouselRotTarget = -(GAME_ORDER.indexOf(id) / 4) * Math.PI * 2;
+    this.carouselRotTarget = -(GAME_ORDER.indexOf(id) / GAME_ORDER.length) * Math.PI * 2;
     this.frame();
     if (snap && this.goal) {
       this.carousel.rotation.y = this.carouselRotTarget;
@@ -604,8 +602,8 @@ export class HubScene {
 
     // Gentle plinth idle rotation
     GAME_ORDER.forEach((id, i) => {
-      const p = this.plinths[id];
-      const baseAngle = (i / 4) * Math.PI * 2;
+      const p = this.plinths[id]!;
+      const baseAngle = (i / GAME_ORDER.length) * Math.PI * 2;
       const spin = id === this.focusedGame ? Math.sin(t * 0.7) * 0.35 : 0;
       p.rotation.y = THREE.MathUtils.damp(p.rotation.y, baseAngle + spin, 4, dt);
       // zadnji podstavek se umakne, da je pogled miren

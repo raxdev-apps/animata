@@ -1,6 +1,9 @@
 import { rxOn } from '../../engine/rxShop';
 import * as THREE from 'three';
-import { applyOffset, FitGoal, fitView } from '../../engine/fitCamera';
+import { applyOffset, FitGoal, fitView, Insets } from '../../engine/fitCamera';
+import { Power } from './dartsModes';
+import { buzz } from '../../ui/ui';
+import { Snd } from '../../engine/sound';
 import {
   createStudioRenderer,
   createWalnutTexture,
@@ -13,7 +16,6 @@ import {
   DART_FLIGHT_HEX,
   RIM,
   TAU,
-  ThrowStyle,
   VenueId,
   VENUES,
   WheelId,
@@ -22,7 +24,11 @@ import {
 
 export interface DartsSceneCallbacks {
   onDartImpact: (nx: number, ny: number, isAi: boolean) => void;
-  onAimChange?: (active: boolean, power: number) => void;
+  /** napis polja pod merkom; prazen, ko igralec ne meri */
+  label: (nx: number, ny: number) => string;
+  /** ali naj bo ta met v počasnem posnetku */
+  slow: (nx: number, ny: number) => boolean;
+  onThrow?: () => void;
 }
 
 interface FlyingDart {
@@ -33,10 +39,12 @@ interface FlyingDart {
   dur: number;
   isAi: boolean;
   playerIdx: number;
+  slow: boolean;
 }
 
 interface StuckDart {
   mesh: THREE.Group;
+  base: THREE.Quaternion;
   wobble: number;
   wobblePhase: number;
 }
@@ -48,6 +56,8 @@ interface Spark {
   maxLife: number;
 }
 
+/** let puščice v sekundah */
+const FLIGHT = 0.26;
 const BOARD_R = 2.05; // 3D scoring radius (outer rim is BOARD_R * RIM)
 
 export class DartsScene3D {
@@ -58,8 +68,8 @@ export class DartsScene3D {
   private wheelWireGroup: THREE.Group;
   private cabinetGroup: THREE.Group;
   private aimGroup: THREE.Group;
-  private aimRing: THREE.Mesh;
-  private powerArcMesh: THREE.Mesh;
+  private aimDisc: THREE.Mesh;
+  private aimEdge: THREE.Mesh;
   private impactGlow: THREE.Mesh;
   private impactGlowMat: THREE.MeshBasicMaterial;
   private keyLight: THREE.SpotLight;
@@ -70,7 +80,6 @@ export class DartsScene3D {
   private callbacks: DartsSceneCallbacks;
   private wheelId: WheelId = 'roulette';
   private venueId: VenueId = 'lounge';
-  private throwStyle: ThrowStyle = 'sling';
   private activePlayerIdx = 0;
 
   private rot = 0;
@@ -81,16 +90,22 @@ export class DartsScene3D {
 
   // Focus slow-mo state
   private focusActive = false;
-  private focusRemaining = 0;
-  private focusDuration = 2.4;
 
-  // Pointer aiming
-  private dragging = false;
-  private dragStartWorld = new THREE.Vector3();
-  private dragStartScreen = { x: 0, y: 0 };
-  private aimPos = new THREE.Vector2(0, 0); // normalized board coords
-  private aimPower = 0;
+  // merjenje: krog se umirja, nato začne roka drhteti
+  private aim: { x: number; y: number; t: number; ticked: boolean } | null = null;
+  private last = { x: 0, y: 0 };
   private swayTime = 0;
+  private pace = 1;
+  private hold = 0;
+  private camLook = new THREE.Vector3();
+  private camPos = new THREE.Vector3(0, 0, 9);
+  private fov = 40;
+  private offMul = 1;
+  private shiver = new THREE.Quaternion();
+  private powerGroup = new THREE.Group();
+  private powers: Power[] = [];
+  private insets: Insets = { t: 128, r: 8, b: 86, l: 8 };
+  public labelEl: HTMLElement | null = null;
   private raycaster = new THREE.Raycaster();
   private boardPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 
@@ -158,8 +173,10 @@ export class DartsScene3D {
     const faceGeo = new THREE.CircleGeometry(BOARD_R * RIM, 72);
     const faceMat = new THREE.MeshStandardMaterial({
       map: wheelTex,
-      roughness: 0.42,
-      metalness: 0.08,
+      color: 0xd9d2cd,
+      roughness: 0.96,
+      metalness: 0,
+      envMapIntensity: 0.25,
     });
     this.wheelFaceMesh = new THREE.Mesh(faceGeo, faceMat);
     this.wheelFaceMesh.receiveShadow = !isSoftwareGl;
@@ -215,26 +232,13 @@ export class DartsScene3D {
     this.aimGroup.visible = false;
     scene.add(this.aimGroup);
 
-    const retMat = new THREE.MeshBasicMaterial({
-      color: 0xf7dca0,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-    });
-    this.aimRing = new THREE.Mesh(new THREE.RingGeometry(0.085, 0.115, 32), retMat);
-    this.aimGroup.add(this.aimRing);
-
-    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.024, 16), retMat);
-    this.aimGroup.add(dot);
-
-    const powerMat = new THREE.MeshBasicMaterial({
-      color: 0x35e09b,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    });
-    this.powerArcMesh = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.21, 32), powerMat);
-    this.aimGroup.add(this.powerArcMesh);
+    const flat = (hex: number, opacity: number) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false, depthTest: false });
+    this.aimDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), flat(0xffffff, 0.2));
+    this.aimEdge = new THREE.Mesh(new THREE.RingGeometry(0.93, 1.03, 64), flat(0xffffff, 0.95));
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.022, 20), flat(0xffffff, 1));
+    this.aimGroup.add(this.aimDisc, this.aimEdge, dot);
+    this.aimGroup.renderOrder = 10;
+    this.wheelGroup.add(this.powerGroup);
 
     // Floating atmospheric particles (gold dust / embers / sunset wind / snow)
     const count = isSoftwareGl ? 36 : 85;
@@ -268,6 +272,7 @@ export class DartsScene3D {
     dom.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
 
     this.resizeObs = new ResizeObserver(() => this.handleResize());
     this.resizeObs.observe(container);
@@ -284,38 +289,60 @@ export class DartsScene3D {
     const darkFeltMat = this.wallMat = new THREE.MeshStandardMaterial({ color: 0x6b2a30, roughness: 0.95, metalness: 0.02 });
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xdfb154, roughness: 0.28, metalness: 0.84 });
 
-    // Recessed back panel wall
-    const back = new THREE.Mesh(new THREE.BoxGeometry(40, 30, 0.3), darkFeltMat);
-    back.position.set(0, 0, -0.75);
+    void woodMat;
+    // stena iz pokončnih desk, barvo ji da prostor
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 512;
+    const x = c.getContext('2d')!;
+    for (let i = 0; i < 4; i++) {
+      const l = 205 + ((i * 37) % 40);
+      x.fillStyle = `rgb(${l},${l},${l})`;
+      x.fillRect(i * 128, 0, 128, 512);
+      for (let k = 0; k < 26; k++) {
+        x.fillStyle = `rgba(0,0,0,${0.03 + ((k * 13) % 7) * 0.008})`;
+        x.fillRect(i * 128 + ((k * 41) % 122), 0, 1 + (k % 3), 512);
+      }
+      x.fillStyle = 'rgba(0,0,0,.55)';
+      x.fillRect(i * 128, 0, 3, 512);
+      x.fillStyle = 'rgba(255,255,255,.25)';
+      x.fillRect(i * 128 + 3, 0, 2, 512);
+    }
+    const planks = new THREE.CanvasTexture(c);
+    planks.wrapS = planks.wrapT = THREE.RepeatWrapping;
+    planks.repeat.set(9, 5);
+    planks.colorSpace = THREE.SRGBColorSpace;
+    darkFeltMat.map = planks;
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(44, 30), darkFeltMat);
+    back.position.z = -0.75;
     back.receiveShadow = !isSoftwareGl;
     g.add(back);
 
-    // Octagonal mahogany surround ring behind the wheel
-    const surround = new THREE.Mesh(new THREE.CylinderGeometry(BOARD_R * 1.44, BOARD_R * 1.5, 0.34, 8), woodMat);
-    surround.rotation.x = Math.PI / 2;
-    surround.rotation.y = Math.PI / 8;
-    surround.position.z = -0.35;
-    surround.receiveShadow = !isSoftwareGl;
-    g.add(surround);
-
-    // Brass decorative octagonal trim
-    const trim = new THREE.Mesh(new THREE.TorusGeometry(BOARD_R * 1.38, 0.032, 8, 8), brassMat);
-    trim.rotation.z = Math.PI / 8;
-    trim.position.z = -0.17;
-    g.add(trim);
-
-    // Overhead brass gallery light bar
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.8, 12), brassMat);
-    bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, BOARD_R * 1.48, 0.85);
-    g.add(bar);
-
-    const lampGlow = new THREE.Mesh(
-      new THREE.BoxGeometry(2.3, 0.06, 0.14),
-      new THREE.MeshBasicMaterial({ color: 0xfff0cc })
-    );
-    lampGlow.position.set(0, BOARD_R * 1.45, 0.85);
-    g.add(lampGlow);
+    // črn ovratnik in svetlobni obroč kot v pravih dvoranah
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(BOARD_R * 1.23, BOARD_R * 1.27, 0.42, 72), new THREE.MeshStandardMaterial({ color: 0x1c1210, roughness: 0.9 }));
+    collar.rotation.x = Math.PI / 2;
+    collar.position.z = -0.3;
+    collar.castShadow = !isSoftwareGl;
+    g.add(collar);
+    const light = new THREE.Mesh(new THREE.TorusGeometry(BOARD_R * 1.25, 0.05, 12, 96), new THREE.MeshBasicMaterial({ color: 0xfff3d6, toneMapped: false }));
+    light.position.z = 0.02;
+    g.add(light);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(BOARD_R * 1.29, 0.035, 10, 96), brassMat);
+    rim.position.z = -0.08;
+    g.add(rim);
+    // topel sij obroča na steni
+    const gc = document.createElement('canvas');
+    gc.width = gc.height = 256;
+    const gx = gc.getContext('2d')!;
+    const gr = gx.createRadialGradient(128, 128, 40, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(255,226,170,.85)');
+    gr.addColorStop(0.45, 'rgba(255,205,140,.35)');
+    gr.addColorStop(1, 'rgba(255,190,120,0)');
+    gx.fillStyle = gr;
+    gx.fillRect(0, 0, 256, 256);
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(BOARD_R * 5.4, BOARD_R * 5.4), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
+    glow.position.z = -0.72;
+    g.add(glow);
 
     return g;
   }
@@ -410,6 +437,7 @@ export class DartsScene3D {
       holder.add(fin);
       g.add(holder);
     }
+    g.scale.set(1.75, 1.75, 1.15); // debelejša, da se vidi tudi na telefonu
 
     return g;
   }
@@ -441,23 +469,88 @@ export class DartsScene3D {
     spinning?: boolean;
     spinSpeed?: number;
     wind?: number;
-    throwStyle?: ThrowStyle;
     activePlayerIdx?: number;
     locked?: boolean;
   }): void {
     if (opts.spinning !== undefined) this.spinning = opts.spinning;
     if (opts.spinSpeed !== undefined) this.spinSpeed = opts.spinSpeed;
     if (opts.wind !== undefined) this.wind = opts.wind;
-    if (opts.throwStyle !== undefined) this.throwStyle = opts.throwStyle;
     if (opts.activePlayerIdx !== undefined) this.activePlayerIdx = opts.activePlayerIdx;
     if (opts.locked !== undefined) this.locked = opts.locked;
   }
 
+  /** Umirjena roka velja do naslednjega meta: kolo se upočasni, krog je manjši in ne drhti. */
   public triggerFocus(): boolean {
     if (this.focusActive || this.locked) return false;
     this.focusActive = true;
-    this.focusRemaining = this.focusDuration;
     return true;
+  }
+
+  public setInsets(i: Insets): void {
+    this.insets = i;
+    this.handleResize();
+  }
+
+  /** Žareča polja s presenečenji. */
+  public setPowers(list: Power[]): void {
+    this.powers = list;
+    while (this.powerGroup.children.length) {
+      const m = this.powerGroup.children[0] as THREE.Mesh;
+      this.powerGroup.remove(m);
+      m.geometry.dispose();
+    }
+    const w = WHEELS[this.wheelId];
+    const seg = TAU / w.order.length;
+    const HEX = { x2: 0xffc22e, dart: 0x4cf0a0, freeze: 0x6fd2ff } as const;
+    const TXT = { x2: '×2', dart: '+1', freeze: '❄' } as const;
+    for (const pw of list) {
+      const mid = Math.PI / 2 - pw.idx * seg;
+      const r0 = w.center[w.center.length - 1].r;
+      // številka ostane vidna, zunanji in notranji del polja pa žarita
+      const numIn = WHEELS[this.wheelId].numR - 0.07;
+      const numOut = WHEELS[this.wheelId].numR + 0.07;
+      for (const [a, b, o] of [[r0, numIn, 0.72], [numIn, numOut, 0.42], [numOut, 1, 0.95]]) {
+        const mat = new THREE.MeshBasicMaterial({ color: HEX[pw.kind], transparent: true, opacity: o, depthWrite: false });
+        const m = new THREE.Mesh(new THREE.RingGeometry(BOARD_R * a, BOARD_R * b, 10, 1, mid - seg / 2, seg), mat);
+        m.position.z = 0.006;
+        m.userData.o = o;
+        this.powerGroup.add(m);
+      }
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const x = c.getContext('2d')!;
+      x.fillStyle = '#2b1712';
+      x.beginPath();
+      x.arc(64, 64, 60, 0, TAU);
+      x.fill();
+      x.fillStyle = '#' + HEX[pw.kind].toString(16).padStart(6, '0');
+      x.font = '800 58px Rubik, sans-serif';
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      x.fillText(TXT[pw.kind], 64, 69);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const tag = new THREE.Mesh(new THREE.CircleGeometry(0.17, 28), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+      tag.position.set(Math.cos(mid) * BOARD_R * 1.05, Math.sin(mid) * BOARD_R * 1.05, 0.09);
+      tag.userData.tag = true;
+      this.powerGroup.add(tag);
+    }
+  }
+
+  private rate(): number {
+    return this.spinning ? 0.08 + this.spinSpeed * 0.08 : 0;
+  }
+
+  /** Polmer kroga, v katerega bo padla puščica, v enotah tarče. */
+  private spread(t: number): number {
+    const calm = this.focusActive ? 0.55 : 1;
+    const min = 0.034 * calm;
+    if (t < 0.8) {
+      const k = 1 - t / 0.8;
+      return min + 0.17 * k * k;
+    }
+    if (t < 1.7 || this.focusActive) return min;
+    return Math.min(0.17, min + (t - 1.7) * (0.05 + VENUES[this.venueId].sway));
   }
 
   public isFocusActive(): boolean {
@@ -478,8 +571,8 @@ export class DartsScene3D {
   public throwAiDart(localNx: number, localNy: number, sigma: number, timingErr: number, windComp: number): void {
     if (this.flying) return;
     // Predict wheel angle at impact (flight ~0.32s)
-    const flightDur = 0.34;
-    const rate = this.spinning ? 0.08 + this.spinSpeed * 0.08 : 0;
+    const flightDur = FLIGHT;
+    const rate = this.rate();
     const futureRot = this.rot + rate * (flightDur + (Math.random() - 0.5) * 2 * timingErr);
 
     // Local wheel coords -> world board coords at impact
@@ -504,23 +597,28 @@ export class DartsScene3D {
     this.launchDart(tx, ty, true);
   }
 
-  private launchDart(targetX: number, targetY: number, isAi: boolean): void {
+  /** Kam na vrtečem se kolesu bo puščica zadela, ko prileti. */
+  private landing(x: number, y: number): [number, number] {
+    const r = this.rot + this.rate() * FLIGHT;
+    const sc = WHEELS[this.wheelId].scale * BOARD_R;
+    const c = Math.cos(r);
+    const s = Math.sin(r);
+    return [(x * c - y * s) / sc, (x * s + y * c) / sc];
+  }
+
+  private launchDart(targetX: number, targetY: number, isAi: boolean, aimed?: [number, number]): void {
     const mesh = this.createDartMesh(this.activePlayerIdx);
-    const start = new THREE.Vector3(targetX * 0.25, -2.6, 5.6);
     const end = new THREE.Vector3(targetX, targetY, 0.02);
+    const hit = this.landing(targetX, targetY);
+    const slow = this.callbacks.slow(...hit) || (!!aimed && this.callbacks.slow(...aimed));
+    // v počasnem posnetku je puščica v sliki od prvega trenutka
+    const start = slow ? new THREE.Vector3(targetX * 0.6 - 0.1, targetY * 0.6 - 0.25, this.camPos.z - 3.4) : new THREE.Vector3(targetX * 0.25, -2.2, 6.4);
     mesh.position.copy(start);
     this.studio.scene.add(mesh);
-    this.flying = {
-      mesh,
-      start,
-      end,
-      t: 0,
-      dur: 0.32,
-      isAi,
-      playerIdx: this.activePlayerIdx,
-    };
+    this.flying = { mesh, start, end, t: 0, dur: FLIGHT, isAi, playerIdx: this.activePlayerIdx, slow };
     this.focusActive = false;
-    this.focusRemaining = 0;
+    this.callbacks.onThrow?.();
+    if (slow) Snd.focusIn();
   }
 
   private screenToBoard(clientX: number, clientY: number): THREE.Vector3 | null {
@@ -535,66 +633,58 @@ export class DartsScene3D {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
-    if (this.locked || this.flying) return;
+    if (this.locked || this.flying || this.aim) return;
     const pt = this.screenToBoard(e.clientX, e.clientY);
     if (!pt) return;
-    this.dragging = true;
-    this.dragStartWorld.copy(pt);
-    this.dragStartScreen = { x: e.clientX, y: e.clientY };
-    this.aimPos.set(pt.x, pt.y);
-    this.aimPower = this.throwStyle === 'flick' ? 0.72 : 0.15;
+    // merek je nad prstom, da polje ostane vidno; pri miški je točno na kazalcu
+    const up = e.pointerType === 'mouse' ? 0 : 62 / this.pxPerUnit();
+    this.aim = { x: pt.x, y: pt.y + up, t: 0, ticked: false };
+    this.last = { x: e.clientX, y: e.clientY };
     this.aimGroup.visible = true;
-    this.callbacks.onAimChange?.(true, this.aimPower);
+    this.container.style.cursor = 'none';
   };
+
+  private pxPerUnit(): number {
+    const h = this.container.clientHeight;
+    return h / (2 * Math.tan((this.fov * Math.PI) / 360) * Math.max(1, this.camPos.z));
+  }
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (!this.dragging) return;
-    const dx = e.clientX - this.dragStartScreen.x;
-    const dy = e.clientY - this.dragStartScreen.y;
-    const dist = Math.hypot(dx, dy);
-
-    if (this.throwStyle === 'sling') {
-      // Pull down/back to charge power, steer fine aim smoothly
-      this.aimPower = Math.min(1, Math.max(0.15, dist / 140));
-      const pt = this.screenToBoard(e.clientX, e.clientY);
-      if (pt) {
-        // Pull-back gives subtle inverse fine adjustment around anchor
-        const adjX = THREE.MathUtils.clamp((this.dragStartWorld.x - pt.x) * 0.22, -0.55, 0.55);
-        const adjY = THREE.MathUtils.clamp((this.dragStartWorld.y - pt.y) * 0.22, -0.55, 0.55);
-        this.aimPos.set(this.dragStartWorld.x + adjX, this.dragStartWorld.y + adjY);
-      }
-    } else {
-      // Flick upward directly toward cursor
-      const pt = this.screenToBoard(e.clientX, e.clientY);
-      if (pt) {
-        this.aimPos.set(pt.x, pt.y);
-      }
-      this.aimPower = Math.min(1, Math.max(0.4, -dy / 120));
-    }
-    this.callbacks.onAimChange?.(true, this.aimPower);
+    if (!this.aim) return;
+    // ob približanju se merek premika počasneje kot prst, zato je natančnejši
+    const k = (e.pointerType === 'mouse' ? 1 : 0.8) / this.pxPerUnit();
+    this.aim.x += (e.clientX - this.last.x) * k;
+    this.aim.y -= (e.clientY - this.last.y) * k;
+    this.last = { x: e.clientX, y: e.clientY };
   };
 
-  private onPointerUp = (): void => {
-    if (!this.dragging) return;
-    this.dragging = false;
+  private endAim(): void {
+    this.aim = null;
     this.aimGroup.visible = false;
-    this.callbacks.onAimChange?.(false, 0);
+    this.container.style.cursor = '';
+    if (this.labelEl) this.labelEl.style.opacity = '0';
+  }
 
-    if (this.locked || this.flying) return;
+  private tremble(): [number, number] {
+    const v = VENUES[this.venueId].sway * BOARD_R * (this.focusActive ? 0 : 0.6);
+    return [Math.sin(this.swayTime * 2.1) * v, Math.cos(this.swayTime * 1.65) * v];
+  }
 
-    // Sweet spot power is 0.55..0.90; under/over-power adds slight vertical drop/lift
-    const venue = VENUES[this.venueId];
-    const focusMul = this.focusActive ? 0.28 : 1;
-    const swayAmt = venue.sway * BOARD_R * focusMul;
-    const swayX = Math.sin(this.swayTime * 2.1) * swayAmt;
-    const swayY = Math.cos(this.swayTime * 1.65) * swayAmt;
-
-    const powerBiasY = (this.aimPower - 0.74) * 0.52;
-    const windDriftX = this.wind * 0.42;
-
-    const finalX = this.aimPos.x + swayX + windDriftX;
-    const finalY = this.aimPos.y + swayY + powerBiasY;
-    this.launchDart(finalX, finalY, false);
+  private onPointerUp = (e: PointerEvent): void => {
+    const a = this.aim;
+    if (!a) return;
+    const [sx, sy] = this.tremble();
+    const x = a.x + sx;
+    const y = a.y + sy;
+    const r = this.spread(a.t) * BOARD_R;
+    const calm = this.focusActive;
+    this.endAim();
+    if (this.locked || this.flying || e.type === 'pointercancel') return;
+    if (Math.hypot(x, y) > BOARD_R * 1.7) return; // potegnjeno s tarče: met je preklican
+    const q = Math.sqrt(Math.random()) * r;
+    const w = Math.random() * TAU;
+    const drift = this.wind * 0.42 * (calm ? 0.5 : 1);
+    this.launchDart(x + Math.cos(w) * q + drift, y + Math.sin(w) * q, false, this.landing(x + drift, y));
   };
 
   private spawnSparks(pos: THREE.Vector3, colorHex: number): void {
@@ -621,11 +711,10 @@ export class DartsScene3D {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
-    const R = BOARD_R * RIM * 1.03;
+    const R = BOARD_R * 1.31;
     const pts = Array.from({ length: 16 }, (_, i) => new THREE.Vector3(Math.cos((i / 16) * TAU) * R, Math.sin((i / 16) * TAU) * R, 0));
-    const low = h < 500;
-    const ins = h > w ? { t: 128, r: 8, b: 86, l: 8 } : { t: low ? 62 : 124, r: 20, b: low ? 10 : 88, l: 20 };
-    this.goal = fitView(pts, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.012, 1), 40, w, h, ins);
+    const ins = this.insets;
+    this.goal = fitView(pts, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.09, 0.15, 1), 40, w, h, ins);
     this.camera.updateProjectionMatrix();
     this.studio.renderer.setSize(w, h, false);
     applyOffset(this.camera, w, h, this.goal.ox, this.goal.oy);
@@ -637,41 +726,54 @@ export class DartsScene3D {
     const dt = Math.min(0.05, (now - this.lastTs) / 1000);
     this.lastTs = now;
 
-    // Focus timer
-    if (this.focusActive) {
-      this.focusRemaining -= dt;
-      if (this.focusRemaining <= 0) {
-        this.focusActive = false;
-        this.focusRemaining = 0;
-      }
-    }
-    const timeScale = this.focusActive ? 0.22 : 1;
-    this.swayTime += dt * timeScale;
-
-    // Spin wheel
-    if (this.spinning) {
-      const rate = 0.08 + this.spinSpeed * 0.08;
-      this.rot = (this.rot + rate * dt * timeScale) % TAU;
-    }
+    const want = this.flying?.slow ? 0.15 : this.focusActive ? 0.3 : 1;
+    this.pace += (want - this.pace) * Math.min(1, dt * 14);
+    this.swayTime += dt;
+    if (this.spinning) this.rot = (this.rot + this.rate() * dt * this.pace) % TAU;
     this.wheelGroup.rotation.z = -this.rot;
 
-    // Update aim reticle with live sway
-    if (this.dragging && this.aimGroup.visible) {
-      const venue = VENUES[this.venueId];
-      const swayAmt = venue.sway * BOARD_R * (this.focusActive ? 0.28 : 1);
-      const sx = this.aimPos.x + Math.sin(this.swayTime * 2.1) * swayAmt;
-      const sy = this.aimPos.y + Math.cos(this.swayTime * 1.65) * swayAmt;
-      this.aimGroup.position.set(sx, sy, 0.08);
-      const scale = 0.7 + this.aimPower * 0.9;
-      this.powerArcMesh.scale.setScalar(scale);
-      const inSweet = this.aimPower >= 0.56 && this.aimPower <= 0.88;
-      (this.powerArcMesh.material as THREE.MeshBasicMaterial).color.setHex(inSweet ? 0x2dd496 : 0xf59e42);
+    // merek: velikost kroga pove, kam lahko pade puščica
+    if (this.aim) {
+      const a = this.aim;
+      a.t += dt;
+      const [sx, sy] = this.tremble();
+      const x = a.x + sx;
+      const y = a.y + sy;
+      const r = this.spread(a.t);
+      const ready = a.t >= 0.74 && r < 0.05;
+      this.aimGroup.position.set(x, y, 0.08);
+      const R = r * BOARD_R;
+      this.aimDisc.scale.setScalar(R);
+      this.aimEdge.scale.setScalar(R);
+      const hex = ready ? 0x4cf0a0 : a.t < 0.8 ? 0xfff5e4 : 0xff8a5a;
+      (this.aimDisc.material as THREE.MeshBasicMaterial).color.setHex(hex);
+      (this.aimEdge.material as THREE.MeshBasicMaterial).color.setHex(hex);
+      if (ready && !a.ticked) {
+        a.ticked = true;
+        buzz(9);
+        Snd.heartbeat();
+      }
+      if (this.labelEl) {
+        const v = new THREE.Vector3(x, y, 0.08).project(this.camera);
+        const w = this.container.clientWidth;
+        const h = this.container.clientHeight;
+        const txt = this.callbacks.label(...this.landing(x + this.wind * 0.42 * (this.focusActive ? 0.5 : 1), y));
+        if (this.labelEl.textContent !== txt) this.labelEl.textContent = txt;
+        this.labelEl.style.opacity = '1';
+        this.labelEl.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h - Math.max(26, R * this.pxPerUnit() + 14)}px)`;
+      }
     }
+
+    // presenečenja rahlo utripajo
+    this.powerGroup.children.forEach((c) => {
+      if (c.userData.tag) c.rotation.z = this.rot;
+      else ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = c.userData.o * (0.86 + 0.14 * Math.sin(now * 0.004));
+    });
 
     // Update flying dart
     if (this.flying) {
       const f = this.flying;
-      f.t += dt / f.dur;
+      f.t += (dt * this.pace) / f.dur;
       const u = Math.min(1, f.t);
       const pos = new THREE.Vector3().lerpVectors(f.start, f.end, u);
       pos.y += Math.sin(u * Math.PI) * 0.65; // realistic parabolic loft
@@ -688,18 +790,27 @@ export class DartsScene3D {
         // Attach dart in wheel's local frame so it spins with the wheel!
         const localPt = this.wheelGroup.worldToLocal(f.end.clone());
         f.mesh.position.set(localPt.x, localPt.y, 0.01);
-        f.mesh.rotation.set(0.06, (Math.random() - 0.5) * 0.08, 0);
+        // puščica visi rahlo navzven od sredine, da se vidi, čigava je
+        const wx = f.end.x / BOARD_R;
+        const wy = f.end.y / BOARD_R;
+        const lean = new THREE.Vector3(0.1 + wx * 0.16 + (Math.random() - 0.5) * 0.12, 0.2 + wy * 0.1 + (Math.random() - 0.5) * 0.1, 1).normalize();
+        lean.applyAxisAngle(new THREE.Vector3(0, 0, 1), this.rot); // iz prostora v koordinate kolesa
+        f.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), lean);
         this.wheelGroup.add(f.mesh);
-        this.stuck.push({ mesh: f.mesh, wobble: 1, wobblePhase: 0 });
+        this.stuck.push({ mesh: f.mesh, base: f.mesh.quaternion.clone(), wobble: 1, wobblePhase: 0 });
 
         // Impact glow & sparks
         this.impactGlow.position.set(f.end.x, f.end.y, 0.04);
         this.impactGlowAlpha = 1;
-        this.shake = 0.12;
+        this.shake = f.slow ? 0.2 : 0.08;
         this.spawnSparks(f.end, DART_FLIGHT_HEX[f.playerIdx % DART_FLIGHT_HEX.length]);
 
         const nx = localPt.x / BOARD_R;
         const ny = localPt.y / BOARD_R;
+        if (f.slow) {
+          this.hold = 0.7;
+          Snd.focusOut();
+        }
         const wasAi = f.isAi;
         this.flying = null;
         this.callbacks.onDartImpact(nx, ny, wasAi);
@@ -711,8 +822,8 @@ export class DartsScene3D {
       if (s.wobble > 0.01) {
         s.wobblePhase += dt * 36;
         s.wobble *= Math.exp(-dt * 7);
-        s.mesh.rotation.x = 0.06 + Math.sin(s.wobblePhase) * 0.16 * s.wobble;
-        s.mesh.rotation.y = Math.cos(s.wobblePhase * 0.8) * 0.1 * s.wobble;
+        this.shiver.setFromEuler(new THREE.Euler(Math.sin(s.wobblePhase) * 0.16 * s.wobble, Math.cos(s.wobblePhase * 0.8) * 0.1 * s.wobble, 0));
+        s.mesh.quaternion.copy(s.base).multiply(this.shiver);
       }
     }
 
@@ -764,17 +875,44 @@ export class DartsScene3D {
     }
     this.ambientInst.instanceMatrix.needsUpdate = true;
 
-    // Smooth camera focus zoom + gentle micro-shake
-    const baseZ = this.goal?.pos.z ?? 7.2;
-    const targetFov = this.focusActive ? 33 : 40;
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-dt * 7));
-    this.camera.updateProjectionMatrix();
-
+    // kamera: mirno pred tarčo, ob merjenju bliže, ob odločilnem metu za puščico
+    const home = this.goal?.pos ?? new THREE.Vector3(0, 0, 9);
+    const goalPos = new THREE.Vector3().copy(home);
+    const goalLook = new THREE.Vector3(0, 0, 0);
+    let fov = 40;
+    let quick = 7;
+    let off = 1;
+    this.hold = Math.max(0, this.hold - dt);
+    if (this.flying?.slow) {
+      const d = this.flying.mesh.position;
+      goalPos.set(d.x + 0.3, d.y + 0.8, d.z + 3.1);
+      goalLook.copy(this.flying.end);
+      quick = 16;
+      off = 0;
+    } else if (this.hold > 0) {
+      const e = this.stuck[this.stuck.length - 1]?.mesh.getWorldPosition(new THREE.Vector3()) ?? goalLook;
+      goalPos.set(e.x + 0.45, e.y + 0.6, 3.1);
+      goalLook.copy(e);
+      off = 0;
+    } else if (this.aim) {
+      fov = 27;
+      goalLook.set(this.aim.x * 0.6, this.aim.y * 0.6, 0);
+      goalPos.x += goalLook.x;
+      goalPos.y += goalLook.y;
+      quick = 5;
+    }
+    const kc = 1 - Math.exp(-dt * quick);
+    this.camPos.lerp(goalPos, kc);
+    this.camLook.lerp(goalLook, kc);
+    this.fov += (fov - this.fov) * kc;
+    this.offMul += (off - this.offMul) * kc;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 0.65);
-    const shX = (Math.random() - 0.5) * this.shake;
-    const shY = (Math.random() - 0.5) * this.shake;
-    this.camera.position.set(shX, (this.goal?.pos.y ?? 0) + shY, baseZ);
-    this.camera.lookAt(0, 0, 0);
+    this.camera.fov = this.fov;
+    this.camera.position.copy(this.camPos);
+    this.camera.position.x += (Math.random() - 0.5) * this.shake;
+    this.camera.position.y += (Math.random() - 0.5) * this.shake;
+    this.camera.lookAt(this.camLook);
+    applyOffset(this.camera, this.container.clientWidth, this.container.clientHeight, (this.goal?.ox ?? 0) * this.offMul, (this.goal?.oy ?? 0) * this.offMul);
 
     this.studio.renderer.render(this.studio.scene, this.camera);
     scheduleNextFrame(
@@ -794,6 +932,7 @@ export class DartsScene3D {
     dom.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
     this.wheelTextures.forEach((t) => t.dispose());
     this.wheelTextures.clear();
     this.studio.dispose();

@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+import { isSoftwareGl } from '../../engine/threeUtils';
+
+const isSoftware = () => isSoftwareGl;
 export const TAU = Math.PI * 2;
 export const RIM = 1.1;
 
@@ -73,7 +76,7 @@ export const WHEELS: Record<WheelId, WheelDef> = {
     scale: 1,
     coMax: 170,
     numR: 1.05,
-    numFs: 0.068,
+    numFs: 0.09,
     numOnRim: true,
     order: [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5],
     center: [
@@ -200,10 +203,10 @@ export interface AiLevelDef {
 export const aiSigma = (wheel: WheelId, lv: AiLevelId): number => AI_LEVELS[lv].sigma * (wheel === 'roulette' ? 1.22 : 1);
 
 export const AI_LEVELS: Record<AiLevelId, AiLevelDef> = {
-  rookie: { id: 'rookie', labelSl: 'Začetnik', labelEn: 'Rookie', stars: 1, sigma: 0.165, timing: 0.16, windComp: 0.3, strat: 'single' },
-  club: { id: 'club', labelSl: 'Klubski', labelEn: 'Club', stars: 2, sigma: 0.104, timing: 0.1, windComp: 0.65, strat: 'mixed' },
-  pro: { id: 'pro', labelSl: 'Mojster', labelEn: 'Pro', stars: 3, sigma: 0.088, timing: 0.055, windComp: 0.85, strat: 'triple' },
-  champion: { id: 'champion', labelSl: 'Šampion', labelEn: 'Champion', stars: 4, sigma: 0.066, timing: 0.03, windComp: 0.95, strat: 'triple' },
+  rookie: { id: 'rookie', labelSl: 'Začetnik', labelEn: 'Rookie', stars: 1, sigma: 0.2, timing: 0.16, windComp: 0.3, strat: 'single' },
+  club: { id: 'club', labelSl: 'Klubski', labelEn: 'Club', stars: 2, sigma: 0.125, timing: 0.1, windComp: 0.65, strat: 'mixed' },
+  pro: { id: 'pro', labelSl: 'Mojster', labelEn: 'Pro', stars: 3, sigma: 0.096, timing: 0.055, windComp: 0.85, strat: 'triple' },
+  champion: { id: 'champion', labelSl: 'Šampion', labelEn: 'Champion', stars: 4, sigma: 0.07, timing: 0.03, windComp: 0.95, strat: 'triple' },
 };
 
 export const PCOLORS = ['#2dd496', '#f2656d', '#e8b95b', '#62b6ff'];
@@ -442,7 +445,7 @@ export function pickAiTarget3D(
  */
 export function buildWheelTexture(renderer: THREE.WebGLRenderer, wheelId: WheelId): THREE.CanvasTexture {
   const w = WHEELS[wheelId];
-  const size = 1024;
+  const size = isSoftware() ? 1024 : 2048; // ob približanju med merjenjem ostane ostro
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -504,11 +507,11 @@ export function buildWheelTexture(renderer: THREE.WebGLRenderer, wheelId: WheelI
   };
   const COL: Record<string, CanvasGradient> = {
     'r.s': mk('#6e101c', '#b31b2f'),
-    'r.x': mk('#bd1e33', '#eb384e'),
+    'r.x': mk('#c01a2e', '#d81f35'),
     'b.s': mk('#141112', '#262124'),
-    'b.x': mk('#292428', '#423b42'),
+    'b.x': mk('#231d20', '#2e272b'),
     'g.s': mk('#0a4f34', '#149461'),
-    'g.x': mk('#128f5b', '#22c47e'),
+    'g.x': mk('#0f8a56', '#12a566'),
     'w.s': mk('#c9b58d', '#f5e8cb'),
     'w.x': mk('#dfd0ad', '#fff6df'),
     au: mk('#a87e22', '#fae29e'),
@@ -530,7 +533,7 @@ export function buildWheelTexture(renderer: THREE.WebGLRenderer, wheelId: WheelI
 
   // Fine radial metallic wire dividers
   ctx.strokeStyle = goldLin;
-  ctx.lineWidth = Math.max(2, R * 0.007);
+  ctx.lineWidth = R * 0.005;
   for (let i = 0; i < n; i++) {
     const a = -Math.PI / 2 + i * seg - seg / 2;
     ctx.beginPath();
@@ -576,7 +579,7 @@ export function buildWheelTexture(renderer: THREE.WebGLRenderer, wheelId: WheelI
   const inner = w.center[0];
   if (inner.zero) {
     ctx.fillStyle = '#f5fff8';
-    ctx.font = `800 ${Math.round(R * 0.13)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = `800 ${Math.round(R * 0.13)}px Rubik, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('0', 0, 2);
@@ -585,7 +588,7 @@ export function buildWheelTexture(renderer: THREE.WebGLRenderer, wheelId: WheelI
   // Sector numbers
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `800 ${Math.round(R * w.numFs)}px "Plus Jakarta Sans", sans-serif`;
+  ctx.font = `800 ${Math.round(R * w.numFs)}px Rubik, sans-serif`;
   for (let i = 0; i < n; i++) {
     const a = -Math.PI / 2 + i * seg;
     ctx.save();
@@ -606,7 +609,7 @@ export function buildWheelTexture(renderer: THREE.WebGLRenderer, wheelId: WheelI
   // x5 marker on mini wheel
   const b5 = w.bands.find((b) => b.m === 5);
   if (b5) {
-    ctx.font = `800 ${Math.round(R * (b5.r1 - b5.r0) * 0.62)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = `800 ${Math.round(R * (b5.r1 - b5.r0) * 0.62)}px Rubik, sans-serif`;
     ctx.fillStyle = 'rgba(38,24,6,0.85)';
     for (let i = 0; i < n; i++) {
       ctx.save();

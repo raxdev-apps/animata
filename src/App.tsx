@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Flame, Settings } from 'lucide-react';
+import { Flame, Settings, Users } from 'lucide-react';
 import { COPY, Lang } from './engine/i18n';
 import { ClubProfile, Progress } from './engine/progression';
 import { RIVALS, rivalName } from './engine/rivals';
@@ -8,54 +8,35 @@ import { initRxCloudBridge } from './engine/rxCloud';
 import { Snd } from './engine/sound';
 import { RakaIcon } from './components/RakaLogo';
 import { Zn } from './components/Zn';
-import { HubGameId, HubScene } from './scenes/HubScene';
+import { HubScene } from './scenes/HubScene';
+import { DARTS_DEF, DARTS_KEY, MODE_NAME } from './games/darts/config';
+import type { ModeId } from './games/darts/dartsModes';
 import { Face } from './ui/Face';
-import { TRICKS } from './games/pool/tricks';
-import { nextTrick, trickTotal } from './games/pool/TrickSheets';
 import { Big, buzz, firstUnbeaten, loadCfg, Round, saveCfg, Seg, Sheet, tap } from './ui/ui';
 
 // vsaka igra se naloži šele, ko jo igralec odpre
 const load = {
   darts: () => import('./games/darts/DartsGame'),
   chess: () => import('./games/chess/ChessGame'),
-  pool: () => import('./games/pool/PoolGame'),
-  golf: () => import('./games/golf/GolfGame'),
 };
 const DartsGame = lazy(() => load.darts().then((m) => ({ default: m.DartsGame })));
 const ChessGame = lazy(() => load.chess().then((m) => ({ default: m.ChessGame })));
-const PoolGame = lazy(() => load.pool().then((m) => ({ default: m.PoolGame })));
-const GolfGame = lazy(() => load.golf().then((m) => ({ default: m.GolfGame })));
 
-const ORDER: HubGameId[] = ['pool', 'darts', 'golf', 'chess'];
-const NAME: Record<HubGameId, [string, string]> = {
-  pool: ['Biljard', 'Pool'],
+type Id = 'darts' | 'chess';
+const ORDER: Id[] = ['darts', 'chess'];
+const NAME: Record<Id, [string, string]> = {
   darts: ['Pikado', 'Darts'],
-  golf: ['Golf', 'Golf'],
   chess: ['Šah', 'Chess'],
 };
 
-const Icon: React.FC<{ id: HubGameId }> = ({ id }) => (
+const Icon: React.FC<{ id: Id }> = ({ id }) => (
   <svg viewBox="0 0 40 40" aria-hidden="true">
-    {id === 'pool' && (
-      <g>
-        <circle cx="20" cy="20" r="16" fill="#33201a" />
-        <circle cx="20" cy="17" r="8" fill="#fff5e4" />
-        <text x="20" y="21.5" textAnchor="middle" fontSize="12" fontWeight="800" fill="#33201a">8</text>
-      </g>
-    )}
     {id === 'darts' && (
       <g>
         <circle cx="20" cy="20" r="16" fill="#fff5e4" />
         <circle cx="20" cy="20" r="12" fill="#e0483f" />
         <circle cx="20" cy="20" r="7.5" fill="#fff5e4" />
         <circle cx="20" cy="20" r="3.4" fill="#e0483f" />
-      </g>
-    )}
-    {id === 'golf' && (
-      <g>
-        <ellipse cx="20" cy="33" rx="16" ry="4.5" fill="#8fd06c" />
-        <path d="M17 33V5" stroke="#fff5e4" strokeWidth="2.6" strokeLinecap="round" />
-        <path d="M18 5l15 6-15 6z" fill="#ff7a59" />
       </g>
     )}
     {id === 'chess' && (
@@ -65,10 +46,10 @@ const Icon: React.FC<{ id: HubGameId }> = ({ id }) => (
 );
 
 interface Home {
-  game: HubGameId;
-  foot: boolean;
-  tricks?: boolean;
+  game: Id;
+  mode: ModeId;
 }
+const HOME_KEY = 'raka-home-v4';
 
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => {
@@ -81,8 +62,8 @@ export default function App() {
     return 'sl';
   });
   const sl = lang === 'sl';
-  const [home, setHome] = useState<Home>(() => loadCfg<Home>('raka-home-v3', { game: 'pool', foot: false }));
-  const [playing, setPlaying] = useState<HubGameId | null>(null);
+  const [home, setHome] = useState<Home>(() => loadCfg<Home>(HOME_KEY, { game: 'darts', mode: 'ruleta' }));
+  const [playing, setPlaying] = useState<Id | null>(null);
   const [settings, setSettings] = useState(false);
   const [snd, setSnd] = useState(() => Snd.isEnabled());
   const [profile, setProfile] = useState<ClubProfile>(() => Progress.getProfile());
@@ -124,10 +105,10 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
 
-  const pick = useCallback((game: HubGameId) => {
+  const pick = useCallback((game: Id) => {
     setHome((h) => {
       const next = { ...h, game };
-      saveCfg('raka-home-v3', next);
+      saveCfg(HOME_KEY, next);
       return next;
     });
     hub.current?.focusGame(game);
@@ -137,10 +118,12 @@ export default function App() {
   const step = (d: number) => {
     tap();
     buzz(8);
-    pick(ORDER[(ORDER.indexOf(home.game) + d + 4) % 4]);
+    pick(ORDER[(ORDER.indexOf(home.game) + d + ORDER.length) % ORDER.length]);
   };
 
-  const play = () => {
+  const [friends, setFriends] = useState(false);
+  const play = (withFriends = false) => {
+    setFriends(withFriends);
     Snd.init();
     Snd.select();
     buzz(14);
@@ -172,21 +155,17 @@ export default function App() {
   };
 
   const g = home.game;
-  const canFoot = g === 'pool' || g === 'golf';
-  const rival = g === 'golf' ? null : RIVALS[g][firstUnbeaten(RIVALS[g])];
-  const allBeaten = g !== 'golf' && RIVALS[g].every((r) => Progress.hasBeaten(r.id));
+  const rival = RIVALS[g][firstUnbeaten(RIVALS[g])];
+  const allBeaten = RIVALS[g].every((r) => Progress.hasBeaten(r.id));
   const rank = COPY[lang].ranks[Progress.getRankIndex(profile.xp)];
   const pct = Math.round(Progress.getRankProgress(profile.xp).pct * 100);
-  const style = home.foot ? 'foot' : undefined;
 
   return (
     <div className="stage">
       {playing && (
         <Suspense fallback={null}>
-          {playing === 'chess' && <ChessGame lang={lang} onHome={back} />}
-          {playing === 'darts' && <DartsGame lang={lang} onExit={back} />}
-          {playing === 'pool' && <PoolGame lang={lang} initialStyle={home.tricks ? 'cue' : style ?? 'cue'} tricks={home.tricks} onExit={back} />}
-          {playing === 'golf' && <GolfGame lang={lang} initialStyle={style ?? 'club'} onExit={back} />}
+          {playing === 'chess' && <ChessGame lang={lang} friends={friends} onHome={back} />}
+          {playing === 'darts' && <DartsGame lang={lang} friends={friends} onExit={back} />}
         </Suspense>
       )}
 
@@ -238,39 +217,31 @@ export default function App() {
         <div className="pick">
           <h1>{NAME[g][sl ? 0 : 1]}</h1>
           <div className="vs">
-            {g === 'pool' && home.tricks ? (
-              <span>
-                <b>{sl ? `Trik ${nextTrick() + 1} od ${TRICKS.length}` : `Trick ${nextTrick() + 1} of ${TRICKS.length}`}</b>
-                {sl ? `En udarec, vse krogle. Zvezdice: ${trickTotal()}.` : `One shot, every ball. Stars: ${trickTotal()}.`}
-              </span>
-            ) : rival ? (
-              <>
-                <Face f={rival.face} size={48} mood={allBeaten ? 'sad' : 'ok'} />
-                <span>
-                  <b>{rivalName(rival, lang)}</b>
-                  {allBeaten ? (sl ? 'Premagal si že vse. Hoče revanšo.' : 'You beat them all. Time for a rematch.') : sl ? rival.slT : rival.enT}
-                </span>
-              </>
-            ) : (
-              <span>
-                <b>{sl ? 'Tri luknje, en cilj' : 'Three holes, one goal'}</b>
-                {sl ? 'Igrišče premagaš v paru ali bolje.' : 'Beat the course at par or better.'}
-              </span>
-            )}
+            <Face f={rival.face} size={48} mood={allBeaten ? 'sad' : 'ok'} />
+            <span>
+              <b>{rivalName(rival, lang)}</b>
+              {allBeaten ? (sl ? 'Premagal si že vse. Hoče revanšo.' : 'You beat them all. Time for a rematch.') : sl ? rival.slT : rival.enT}
+            </span>
           </div>
-          {canFoot && (
-            <Seg
-              label={sl ? 'Kako igraš' : 'How you play'}
-              value={g === 'pool' && home.tricks ? 2 : home.foot ? 1 : 0}
-              options={[[0, sl ? 'S palico' : g === 'pool' ? 'With a cue' : 'With clubs'], [1, sl ? 'Z nogo' : 'With your foot'], ...(g === 'pool' ? ([[2, sl ? 'Triki' : 'Tricks']] as [number, string][]) : [])]}
-              onChange={(v) => {
-                const next = { ...home, foot: v === 2 ? home.foot : !!v, tricks: v === 2 };
+          {g === 'darts' && (
+            <Seg<ModeId>
+              label={sl ? 'Način' : 'Mode'}
+              value={home.mode}
+              options={(['ruleta', 'x01', 'cricket', 'clock'] as ModeId[]).map((m) => [m, m === 'x01' ? '301' : MODE_NAME[m][sl ? 0 : 1]])}
+              onChange={(mode) => {
+                const next = { ...home, mode };
                 setHome(next);
-                saveCfg('raka-home-v3', next);
+                saveCfg(HOME_KEY, next);
+                saveCfg(DARTS_KEY, { ...loadCfg(DARTS_KEY, DARTS_DEF), mode, start: 301 });
               }}
             />
           )}
-          <Big onClick={play}>{sl ? 'Igraj' : 'Play'}</Big>
+          <div className="row">
+            <Big onClick={() => play()}>{sl ? 'Igraj' : 'Play'}</Big>
+            <Big kind="soft" className="pal" aria-label={sl ? 'Igraj z družbo' : 'Play with friends'} title={sl ? 'Igraj z družbo' : 'Play with friends'} onClick={() => play(true)}>
+              <Users size={25} />
+            </Big>
+          </div>
           <nav className="tabs" aria-label={sl ? 'Igre' : 'Games'}>
             {ORDER.map((id) => (
               <button key={id} aria-pressed={id === g} onClick={() => { tap(); buzz(8); pick(id); }}>

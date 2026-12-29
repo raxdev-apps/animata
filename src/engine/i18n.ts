@@ -2,7 +2,7 @@ export type Lang = 'sl' | 'en';
 
 export const COPY = {
   sl: {
-    subtitle: 'Štirje 3D svetovi · En topel salon',
+    subtitle: 'Pikado in šah v toplem klubu',
     enterClub: 'Vstopi v salon',
     chooseGame: 'Izberi igro',
     chooseSubtitle: 'Pomakni se čez kartico za 3D predogled · Klikni za igro',
@@ -60,7 +60,7 @@ export const COPY = {
     ranks: ['Novinec', 'Klubski gost', 'Poznavalec', 'Mojster salona', 'Velemojster', 'Legenda RAKAGAME'],
   },
   en: {
-    subtitle: 'Four 3D worlds · One grand lounge',
+    subtitle: 'Darts and chess in one warm club',
     enterClub: 'Enter the Lounge',
     chooseGame: 'Choose your game',
     chooseSubtitle: 'Hover any card to inspect in 3D · Click to play',

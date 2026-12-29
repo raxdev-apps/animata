@@ -41,8 +41,8 @@ export function initRxShop(lang: () => Lang, say: (m: string) => void): void {
   const w = window as unknown as RxWindow;
   if (shop || !w.RXShop) return;
   w.RX_ECONOMY_APP = {
-    sl: ['mRX zaslužiš z vsako odigrano partijo, za zmago več. Igra dveh na isti napravi prinese manj.', 'Oprema je samo za videz. Prednosti v igri ne moreš kupiti.', 'Zlate puščice in žogica so brezplačne po 7 dneh igranja, modra miza po 14.', 'Za najvišjo stopnjo v klubu dobiš 10 💎.'],
-    en: ['You earn mRX with every match you play, and more when you win. Two players on one device earn less.', 'Gear only changes the look. You can’t buy an advantage.', 'Golden darts and ball are free after 7 days of play, the blue table after 14.', 'The top club rank gives you 10 💎.'],
+    sl: ['mRX zaslužiš z vsako odigrano partijo, za zmago več. Igra dveh na isti napravi prinese manj.', 'Oprema je samo za videz. Prednosti v igri ne moreš kupiti.', 'Zlate puščice so brezplačne po 7 dneh igranja.', 'Za najvišjo stopnjo v klubu dobiš 10 💎.'],
+    en: ['You earn mRX with every match you play, and more when you win. Two players on one device earn less.', 'Gear only changes the look. You can’t buy an advantage.', 'Golden darts are free after 7 days of play.', 'The top club rank gives you 10 💎.'],
   };
   try {
     shop = w.RXShop.init({
@@ -55,12 +55,8 @@ export function initRxShop(lang: () => Lang, say: (m: string) => void): void {
           wait: { sl: 'nov niz začneš z naslednjo zmago', en: 'your next win starts a new streak' },
           ready: () => Progress.lostStreak() >= 2 || (lang() === 'sl' ? 'Zdaj nimaš prekinjenega niza.' : 'You have no broken streak right now.'),
           give: () => Progress.restoreStreak() },
-        { id: 'zlata_zogica', gem: 3, once: true, days: 7, toggle: true, icon: svg('<circle cx="27" cy="22" r="15" fill="#f0c24b"/><circle cx="22" cy="17" r="4" fill="#fff4c2"/><path d="M27 37v12M20 49h14" stroke="#e8b95b" stroke-width="4" stroke-linecap="round"/>'),
-          t: { sl: ['Zlata golf žogica', 'Tvoja žogica na igrišču je zlata.'], en: ['Golden golf ball', 'Your ball on the course is golden.'] } },
         { id: 'zlate_puscice', gem: 4, once: true, days: 7, toggle: true, icon: svg('<path d="M8 46L30 24" stroke="#fff4c2" stroke-width="4" stroke-linecap="round"/><path d="M24 30L36 18" stroke="#e8b95b" stroke-width="9" stroke-linecap="round"/><path d="M36 18l2-12 5 5 5 5-12 2z" fill="#f0c24b"/>'),
           t: { sl: ['Zlate puščice', 'Tvoje puščice pri pikadu so iz zlata.'], en: ['Golden darts', 'Your darts are made of gold.'] } },
-        { id: 'modra_miza', gem: 6, once: true, days: 14, toggle: true, icon: svg('<rect x="5" y="13" width="44" height="28" rx="6" fill="#7a4a22"/><rect x="10" y="18" width="34" height="18" fill="#1f5fae"/><circle cx="20" cy="27" r="4" fill="#fff"/><circle cx="34" cy="24" r="4" fill="#e8b95b"/>'),
-          t: { sl: ['Modra biljardna miza', 'Turnirsko modro sukno namesto zelenega.'], en: ['Blue pool table', 'Tournament blue cloth instead of green.'] } },
       ],
     });
   } catch (e) {

@@ -1,8 +1,8 @@
 # RAKAGAME · by RAXDEV
 
-Štiri 3D igre: pikado, šah, biljard in golf.
+Dve 3D igri: pikado in šah.
 
-Four 3D games: darts, chess, pool and golf.
+Two 3D games: darts and chess.
 
 https://raxdevlab.com/rakagame/
 

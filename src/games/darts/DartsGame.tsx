@@ -1,541 +1,441 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Hand, Wind } from 'lucide-react';
+import { Hand, Heart, Wind } from 'lucide-react';
 import { Lang } from '../../engine/i18n';
 import { Progress } from '../../engine/progression';
-import { RIVALS, rivalShort } from '../../engine/rivals';
+import { FaceSpec, RIVALS, rivalShort } from '../../engine/rivals';
 import { Snd } from '../../engine/sound';
-import { Big, buzz, EndInfo, EndSheet, Field, firstUnbeaten, loadCfg, MatchSheet, RivalPick, saveCfg, Seg, Side, TopBar, useHint } from '../../ui/ui';
-import {
-  AI_LEVELS,
-  AiLevelId,
-  aiSigma,
-  DartHit,
-  evalLocal3D,
-  findCheckout,
-  InOutMode,
-  inOK,
-  outOK,
-  pickAiTarget3D,
-  ThrowStyle,
-  VenueId,
-  VENUES,
-  WheelId,
-  WHEELS,
-} from './dartsLogic';
+import { YOU } from '../../ui/Face';
+import { buzz, EndInfo, EndSheet, Field, firstUnbeaten, loadCfg, MatchSheet, RivalPick, saveCfg, Seg, Side, tap, TopBar, useHint } from '../../ui/ui';
+import { AI_LEVELS, AiLevelId, aiSigma, DartHit, evalLocal3D, findCheckout, InOutMode, VenueId, VENUES, WheelId, WHEELS } from './dartsLogic';
+import { aiCall, aiTarget, applyDart, Call, callHit, CRICKET, Match, ModeId, newMatch, nextTurn, nice, ROUNDS, wheelFor, wouldWin } from './dartsModes';
+import { DARTS_DEF, DARTS_KEY, DartsConfig, MODE_NAME, MODE_SAY } from './config';
 import { DartsScene3D } from './DartsScene3D';
+import { talk } from './rivalTalk';
 
 const LEVELS: AiLevelId[] = ['rookie', 'club', 'pro', 'champion'];
+const FACES: FaceSpec[] = [YOU, { ...YOU, bg: '#6fd3a4', hair: '#33261f', style: 'long' }, { ...YOU, bg: '#7fb0e8', hair: '#c9571e', style: 'curly' }, { ...YOU, bg: '#f29bb7', hair: '#8a5a2c', style: 'bun' }];
 
-interface DartsPlayer {
-  id: number;
-  name: string;
-  isAi: boolean;
-  score: number;
-  turnStart: number;
-  opened: boolean;
-  turnStartOpened: boolean;
-  totalDarts: number;
-  highest: number;
-  turns: number[];
-}
-
-interface DartsConfig {
-  venue: VenueId;
-  wheel: WheelId;
-  start: 301 | 501 | 901;
-  inMode: InOutMode;
-  outMode: InOutMode;
-  throwStyle: ThrowStyle;
-  mode: 'local' | 'ai';
-  playerCount: number;
-  aiLevel: AiLevelId;
-  spin: boolean;
-  speed: number;
-  zeroBonus: boolean;
-}
+const CALLS: [Call, string, string, string][] = [
+  ['red', 'Rdeče', 'Red', '#d8323f'],
+  ['black', 'Črno', 'Black', '#241a1c'],
+  ['even', 'Sodo', 'Even', '#7a4a2c'],
+  ['odd', 'Liho', 'Odd', '#7a4a2c'],
+];
 
 interface Props {
   lang: Lang;
+  friends?: boolean;
   onExit: () => void;
 }
 
-const DEFAULT_CFG: DartsConfig = {
-  venue: 'lounge',
-  wheel: 'roulette',
-  start: 301,
-  inMode: 'straight',
-  outMode: 'straight',
-  throwStyle: 'sling',
-  mode: 'ai',
-  playerCount: 2,
-  aiLevel: 'rookie',
-  spin: true,
-  speed: 3,
-  zeroBonus: false,
-};
-
-function makePlayers(cfg: DartsConfig, lang: Lang): DartsPlayer[] {
-  const opened = cfg.inMode === 'straight';
-  if (cfg.mode === 'ai') {
-    const aiLabel = rivalShort(RIVALS.darts[LEVELS.indexOf(cfg.aiLevel)], lang);
-    return [
-      {
-        id: 0,
-        name: lang === 'sl' ? 'Ti' : 'You',
-        isAi: false,
-        score: cfg.start,
-        turnStart: cfg.start,
-        opened,
-        turnStartOpened: opened,
-        totalDarts: 0,
-        highest: 0,
-        turns: [],
-      },
-      {
-        id: 1,
-        name: aiLabel,
-        isAi: true,
-        score: cfg.start,
-        turnStart: cfg.start,
-        opened,
-        turnStartOpened: opened,
-        totalDarts: 0,
-        highest: 0,
-        turns: [],
-      },
-    ];
-  }
-  return Array.from({ length: cfg.playerCount }, (_, i) => ({
-    id: i,
-    name: lang === 'sl' ? `Igralec ${i + 1}` : `Player ${i + 1}`,
-    isAi: false,
-    score: cfg.start,
-    turnStart: cfg.start,
-    opened,
-    turnStartOpened: opened,
-    totalDarts: 0,
-    highest: 0,
-    turns: [],
-  }));
-}
-
-export const DartsGame: React.FC<Props> = ({ lang, onExit }) => {
+export const DartsGame: React.FC<Props> = ({ lang, friends = false, onExit }) => {
   const sl = lang === 'sl';
-  const mountRef = useRef<HTMLDivElement>(null);
-  const sceneRef = useRef<DartsScene3D | null>(null);
+  const L = (a: string, b: string) => (sl ? a : b);
+  const mount = useRef<HTMLDivElement>(null);
+  const label = useRef<HTMLDivElement>(null);
+  const scene = useRef<DartsScene3D | null>(null);
 
-  const [cfg, setCfg] = useState<DartsConfig>(() => ({ ...loadCfg('raka-darts-v3', DEFAULT_CFG), aiLevel: LEVELS[firstUnbeaten(RIVALS.darts)] }));
-  const [players, setPlayers] = useState<DartsPlayer[]>(() => makePlayers(cfg, lang));
-  const [cur, setCur] = useState(0);
-  const [dartsLeft, setDartsLeft] = useState(3);
-  const [turnThrows, setTurnThrows] = useState<{ label: string; pts: number; kind: string }[]>([]);
-  const [wind, setWind] = useState(0);
-  const [banner, setBanner] = useState<{ title: string; sub?: string; tone?: 'gold' | 'green' | 'red' } | null>(null);
-  const [winner, setWinner] = useState<DartsPlayer | null>(null);
-  const [showSetup, setShowSetup] = useState(false);
+  const [cfg, setCfg] = useState<DartsConfig>(() => ({ ...loadCfg(DARTS_KEY, DARTS_DEF), aiLevel: LEVELS[firstUnbeaten(RIVALS.darts)], ...(friends ? { vs: 'friends' as const } : { vs: 'ai' as const }) }));
+  const [match, setMatch] = useState<Match>(() => makeMatch(cfg, lang));
+  const [menu, setMenu] = useState(friends);
   const [draft, setDraft] = useState(cfg);
   const [end, setEnd] = useState<EndInfo | null>(null);
-  const [hint, hintDone] = useHint('darts');
-  const [focusCooling, setFocusCooling] = useState(false);
+  const [shout, setShout] = useState<{ title: string; sub?: string; tone?: string; k: number } | null>(null);
+  const [say, setSay] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [charges, setCharges] = useState(2);
+  const [calm, setCalm] = useState(false);
+  const [wind, setWind] = useState(0);
+  const [air, setAir] = useState(false);
+  const [hint, hintDone] = useHint('darts-2');
+  const [callHint, callHintDone] = useHint('darts-call');
 
-  const stateRef = useRef({ cfg, players, cur, dartsLeft, turnThrows, wind, winner, showSetup });
-  stateRef.current = { cfg, players, cur, dartsLeft, turnThrows, wind, winner, showSetup };
+  const st = useRef({ cfg, match, menu, end, busy, wind });
+  st.current = { cfg, match, menu, end, busy, wind };
+  const timers = useRef<number[]>([]);
+  const later = (ms: number, f: () => void) => {
+    timers.current.push(window.setTimeout(f, ms));
+  };
+  const clearTimers = () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+  };
+  const put = (m: Match) => {
+    st.current.match = m;
+    setMatch(m);
+  };
+  const flash = (title: string, sub?: string, tone?: string) => {
+    const k = Date.now();
+    setShout({ title, sub, tone, k });
+    window.setTimeout(() => setShout((s) => (s?.k === k ? null : s)), 1350);
+  };
+  const speak = (mood: 'good' | 'miss' | 'you') => {
+    const text = talk(st.current.cfg.aiLevel, mood, sl);
+    setSay(text);
+    window.setTimeout(() => setSay((s) => (s === text ? '' : s)), 2300);
+  };
 
-  const hintRef = useRef(hintDone);
-  hintRef.current = hintDone;
-  const aiTimerRef = useRef<number>(0);
-  const turnTimerRef = useRef<number>(0);
-  const bannerTimerRef = useRef<number>(0);
+  const lock = () => {
+    const { match: m, menu: mn, end: e, busy: b } = st.current;
+    scene.current?.setConfig({ locked: mn || !!e || b || m.winner != null || m.players[m.cur].ai, activePlayerIdx: m.cur });
+  };
 
-  const flashBanner = useCallback((title: string, sub?: string, tone: 'gold' | 'green' | 'red' = 'gold') => {
-    setBanner({ title, sub, tone });
-    clearTimeout(bannerTimerRef.current);
-    bannerTimerRef.current = window.setTimeout(() => setBanner(null), 1500);
-  }, []);
+  const newWind = (c: DartsConfig) => {
+    const w = VENUES[c.venue].hasWind ? (Math.random() - 0.5) * 1.8 : 0;
+    st.current.wind = w;
+    setWind(w);
+    scene.current?.setConfig({ wind: w });
+  };
 
-  const rollWind = useCallback((venue: VenueId) => {
-    if (!VENUES[venue].hasWind) return 0;
-    return (Math.random() - 0.5) * 1.8;
-  }, []);
+  const spins = (c: DartsConfig) => c.mode === 'ruleta' || (c.mode === 'x01' && c.spin);
 
-  const scheduleAiIfNeeded = useCallback(
-    (nextPlayers: DartsPlayer[], nextCur: number, nextDartsLeft: number, nextCfg: DartsConfig, nextWind: number) => {
-      clearTimeout(aiTimerRef.current);
-      const p = nextPlayers[nextCur];
-      if (!p || !p.isAi) return;
-      aiTimerRef.current = window.setTimeout(() => {
-        const st = stateRef.current;
-        if (st.winner || st.showSetup) return;
-        const lvl = AI_LEVELS[nextCfg.aiLevel];
-        const target = pickAiTarget3D(
-          nextCfg.wheel,
-          p.score,
-          nextDartsLeft,
-          p.opened,
-          nextCfg.inMode,
-          nextCfg.outMode,
-          nextCfg.zeroBonus,
-          nextCfg.aiLevel
-        );
-        Snd.whoosh();
-        sceneRef.current?.throwAiDart(target.nx, target.ny, aiSigma(nextCfg.wheel, nextCfg.aiLevel), lvl.timing, lvl.windComp);
-      }, 680);
-    },
-    []
-  );
+  const aiThrow = () => {
+    const { match: m, cfg: c, end: e, menu: mn } = st.current;
+    if (e || m.winner != null || !m.players[m.cur].ai) return;
+    if (mn) return later(400, aiThrow);
+    const wheel = m.rules.wheel;
+    const sig = aiSigma(wheel, c.aiLevel);
+    if (m.rules.mode === 'ruleta' && !m.call) {
+      const call = aiCall(m, sig);
+      put({ ...m, call });
+      return later(700, aiThrow);
+    }
+    const t = aiTarget(m, sig, c.aiLevel);
+    const lv = AI_LEVELS[c.aiLevel];
+    Snd.whoosh();
+    scene.current?.throwAiDart(t.nx, t.ny, sig, lv.timing, lv.windComp);
+  };
 
-  const startNewMatch = useCallback(
-    (nextCfg: DartsConfig) => {
-      clearTimeout(aiTimerRef.current);
-      clearTimeout(turnTimerRef.current);
-      const fresh = makePlayers(nextCfg, lang);
-      const w = rollWind(nextCfg.venue);
-      setCfg(nextCfg);
-      setPlayers(fresh);
-      setCur(0);
-      setDartsLeft(3);
-      setTurnThrows([]);
-      setWind(w);
-      setWinner(null);
-      setEnd(null);
-      setShowSetup(false);
-      stateRef.current = { cfg: nextCfg, players: fresh, cur: 0, dartsLeft: 3, turnThrows: [], wind: w, winner: null, showSetup: false };
-      saveCfg('raka-darts-v3', nextCfg);
-      sceneRef.current?.clearDarts();
-      sceneRef.current?.setWheel(nextCfg.wheel);
-      sceneRef.current?.setVenue(nextCfg.venue);
-      sceneRef.current?.setConfig({
-        spinning: nextCfg.spin,
-        spinSpeed: nextCfg.speed,
-        wind: w,
-        throwStyle: nextCfg.throwStyle,
-        activePlayerIdx: 0,
-        locked: false,
-      });
-      Snd.warmChord();
-    },
-    [lang, rollWind]
-  );
+  const finish = (m: Match) => {
+    const { cfg: c } = st.current;
+    const w = m.players[m.winner!];
+    const me = m.players[0];
+    const vsAi = c.vs === 'ai';
+    const won = w.id === 0;
+    const rv = RIVALS.darts[LEVELS.indexOf(c.aiLevel)];
+    const avg = me.darts ? (me.sum / me.darts) * 3 : 0;
+    if (won || !vsAi) {
+      Snd.fanfare();
+      Snd.cheer(true);
+      buzz([30, 50, 30, 50, 90]);
+    } else {
+      Snd.bust();
+      buzz(60);
+    }
+    const reward = vsAi ? Progress.recordResult('darts', won ? 'win' : 'loss', { dartsAvg: won && m.rules.mode === 'x01' ? avg : undefined, rival: rv.id }) : Progress.recordLocal();
+    const text =
+      m.rules.mode === 'ruleta'
+        ? vsAi ? `${me.score} : ${m.players[1].score}` : [...m.players].sort((a, b) => b.score - a.score).map((p) => `${p.name} ${p.score}`).join(', ')
+        : m.rules.mode === 'x01'
+        ? won || !vsAi ? L(`Od ${m.rules.start} do nič.`, `From ${m.rules.start} to zero.`) : L(`Tebi je ostalo še ${me.score}.`, `You had ${me.score} left.`)
+        : m.rules.mode === 'cricket'
+        ? L('Vse številke so zaprte.', 'Every number is closed.')
+        : m.rules.mode === 'clock'
+        ? L('Krog je sklenjen.', 'Once around the clock.')
+        : L('Zadnji na nogah.', 'Last one standing.');
+    setEnd({
+      outcome: vsAi ? (won ? 'win' : 'loss') : 'local',
+      title: vsAi ? (won ? L('Zmaga!', 'You win!') : L(`${rv.slS} zmaga`, `${rv.enS} wins`)) : L(`Zmaga: ${w.name}`, `${w.name} wins`),
+      text,
+      reward,
+      stats: vsAi
+        ? m.rules.mode === 'clock'
+          ? [[L('puščic', 'darts'), me.darts]]
+          : [[L('puščic', 'darts'), me.darts], [L('na krog', 'per turn'), avg.toFixed(0)], [L('najboljši krog', 'best turn'), me.best]]
+        : undefined,
+    });
+  };
 
-  const handleDartImpact = useCallback(
-    (nx: number, ny: number) => {
-      const st = stateRef.current;
-      if (st.winner || st.showSetup) return;
+  const onImpact = (nx: number, ny: number) => {
+    const { match: m0, cfg: c } = st.current;
+    setAir(false);
+    if (m0.winner != null) return;
+    const hit: DartHit = evalLocal3D(m0.rules.wheel, nx, ny, false);
+    const ai = m0.players[m0.cur].ai;
+    const [m, fx] = applyDart(m0, hit, sl);
+    Snd.dartThud(!!hit.miss);
+    if (hit.kind === 'triple' || hit.kind === 'double' || hit.kind === 'bull' || hit.kind === 'zero') Snd.dartChime(hit.kind);
+    buzz(hit.miss ? 8 : fx.good >= 45 ? [14, 40, 26] : 14);
+    if (!ai) {
+      hintDone();
+      setCalm(false);
+      if (fx.charge) setCharges((n) => Math.min(3, n + 1));
+    }
+    if (fx.title) flash(fx.title, fx.sub, fx.tone);
+    if (fx.lifeLost) Snd.foul();
+    if (fx.freeze) scene.current?.setConfig({ spinning: false });
+    if (m.power !== m0.power) scene.current?.setPowers(m.power);
+    if (fx.good >= 90 || m.winner != null) Snd.cheer(fx.good >= 150);
+    if (c.vs === 'ai' && m.winner == null && Math.random() < 0.75) {
+      if (ai && fx.good >= 60) speak('good');
+      else if (ai && (hit.miss || fx.tone === 'red')) speak('miss');
+      else if (!ai && fx.good >= 60) speak('you');
+    }
+    put(m);
 
-      const hit: DartHit = evalLocal3D(st.cfg.wheel, nx, ny, st.cfg.zeroBonus);
-      Snd.dartThud(!!hit.miss);
-      buzz(hit.miss ? 8 : hit.mult > 1 ? [14, 40, 26] : 14);
-      if (!st.players[st.cur].isAi) hintRef.current();
-      if (hit.kind === 'triple' || hit.kind === 'double' || hit.kind === 'zero' || hit.kind === 'x5' || hit.kind === 'bull') {
-        Snd.dartChime(hit.kind);
+    if (m.winner != null) {
+      st.current.busy = true;
+      setBusy(true);
+      lock();
+      return later(1500, () => finish(m));
+    }
+    if (!fx.endTurn) {
+      if (ai) later(820, aiThrow);
+      return;
+    }
+    st.current.busy = true;
+    setBusy(true);
+    lock();
+    if (!fx.title && m.turnPts >= 60 && m.rules.mode !== 'clock') later(350, () => flash(`${m.turnPts}`, L('v tem krogu', 'this turn'), 'gold'));
+    later(1350, () => {
+      const n = nextTurn(st.current.match);
+      put(n);
+      scene.current?.clearDarts();
+      st.current.busy = false;
+      setBusy(false);
+      if (n.winner != null) {
+        lock();
+        return finish(n);
       }
-
-      const nextPlayers = st.players.map((p) => ({ ...p, turns: [...p.turns] }));
-      const p = nextPlayers[st.cur];
-      p.totalDarts++;
-
-      let scoredPts = 0;
-      let busted = false;
-      let won = false;
-      let label = hit.label;
-
-      if (!hit.miss) {
-        if (!p.opened) {
-          if (inOK(hit.mult, st.cfg.inMode)) {
-            p.opened = true;
-            scoredPts = hit.pts;
-          } else {
-            label = `${hit.label} (LOCK)`;
-          }
-        } else {
-          scoredPts = hit.pts;
-        }
+      if (n.rules.mode === 'ruleta' && n.round !== m.round) {
+        scene.current?.setPowers(n.power);
+        if (n.round === ROUNDS) flash(L('Zadnji krog', 'Final round'));
+        else if (n.round > ROUNDS) flash(L('Podaljšek!', 'Overtime!'));
       }
+      newWind(st.current.cfg);
+      scene.current?.setConfig({ spinning: spins(st.current.cfg) });
+      lock();
+      if (n.players[n.cur].ai) later(750, aiThrow);
+    });
+  };
+  const impact = useRef(onImpact);
+  impact.current = onImpact;
 
-      const after = p.score - scoredPts;
-      const strictOut = st.cfg.outMode !== 'straight';
+  const start = (c: DartsConfig) => {
+    clearTimers();
+    const m = makeMatch(c, lang);
+    st.current = { ...st.current, cfg: c, match: m, menu: false, end: null, busy: false };
+    setCfg(c);
+    setMatch(m);
+    setMenu(false);
+    setEnd(null);
+    setBusy(false);
+    setCharges(2);
+    setCalm(false);
+    setSay('');
+    saveCfg(DARTS_KEY, c);
+    const s = scene.current;
+    s?.clearDarts();
+    s?.setWheel(m.rules.wheel);
+    s?.setVenue(c.venue);
+    s?.setPowers(m.power);
+    s?.setConfig({ spinning: spins(c), spinSpeed: 3, activePlayerIdx: 0 });
+    s?.setInsets(insets(c));
+    newWind(c);
+    lock();
+    Snd.warmChord();
+  };
 
-      if (after === 0) {
-        if (outOK(hit.mult, st.cfg.outMode)) {
-          p.score = 0;
-          won = true;
-        } else {
-          busted = true;
-        }
-      } else if (after < 0 || (strictOut && after === 1)) {
-        busted = true;
-      } else {
-        p.score = after;
-      }
-
-      const nextThrows = [...st.turnThrows, { label, pts: busted ? 0 : scoredPts, kind: hit.kind }];
-      const nextDartsLeft = st.dartsLeft - 1;
-
-      if (busted) {
-        p.score = p.turnStart;
-        p.opened = p.turnStartOpened;
-        Snd.bust();
-        flashBanner(lang === 'sl' ? 'Preveč!' : 'Bust!', lang === 'sl' ? 'Točke ostanejo kot prej' : 'Your score stays as it was', 'red');
-      } else if (won) {
-        const turnTotal = p.turnStart;
-        p.turns.push(turnTotal);
-        if (turnTotal > p.highest) p.highest = turnTotal;
-        if (!p.isAi) Snd.fanfare();
-        setPlayers(nextPlayers);
-        setTurnThrows(nextThrows);
-        setDartsLeft(0);
-        setWinner(p);
-        sceneRef.current?.setConfig({ locked: true });
-
-        const avg = p.totalDarts > 0 ? ((st.cfg.start - p.score) / p.totalDarts) * 3 : 0;
-        const humanWon = !p.isAi;
-        const vsAi = st.cfg.mode === 'ai';
-        const rv = RIVALS.darts[LEVELS.indexOf(st.cfg.aiLevel)];
-        if (!humanWon) Snd.bust();
-        buzz(humanWon ? [30, 50, 30, 50, 90] : 60);
-        const reward = vsAi
-          ? Progress.recordResult('darts', humanWon ? 'win' : 'loss', { dartsAvg: humanWon ? avg : undefined, rival: rv.id })
-          : Progress.recordLocal();
-        setEnd({
-          outcome: vsAi ? (humanWon ? 'win' : 'loss') : 'local',
-          title: vsAi ? (humanWon ? (sl ? 'Zmaga!' : 'You win!') : sl ? `${rv.slS} zmaga` : `${rv.enS} wins`) : sl ? `Zmaga: ${p.name}` : `${p.name} wins`,
-          text: humanWon ? (sl ? `Od ${st.cfg.start} do nič.` : `From ${st.cfg.start} down to zero.`) : sl ? `Tebi je ostalo še ${nextPlayers[0].score}.` : `You had ${nextPlayers[0].score} left.`,
-          reward,
-          stats: [
-            [sl ? 'puščic' : 'darts', p.totalDarts],
-            [sl ? 'povprečje' : 'average', avg.toFixed(0)],
-            [sl ? 'najboljši krog' : 'best turn', p.highest],
-          ],
-        });
-        return;
-      } else if (scoredPts >= 45 || hit.kind === 'bull' || hit.kind === 'x5') {
-        flashBanner(hit.label, `−${scoredPts}`, hit.kind === 'bull' || hit.kind === 'x5' ? 'green' : 'gold');
-      }
-
-      setPlayers(nextPlayers);
-      setTurnThrows(nextThrows);
-      setDartsLeft(busted ? 0 : nextDartsLeft);
-
-      if (busted || nextDartsLeft <= 0) {
-        // End of turn
-        const turnSum = busted ? 0 : p.turnStart - p.score;
-        p.turns.push(turnSum);
-        if (turnSum > p.highest) p.highest = turnSum;
-        sceneRef.current?.setConfig({ locked: true });
-
-        turnTimerRef.current = window.setTimeout(() => {
-          const nextCur = (st.cur + 1) % nextPlayers.length;
-          const updated = nextPlayers.map((pl, idx) =>
-            idx === nextCur ? { ...pl, turnStart: pl.score, turnStartOpened: pl.opened } : pl
-          );
-          const nextWind = rollWind(st.cfg.venue);
-          setPlayers(updated);
-          setCur(nextCur);
-          setDartsLeft(3);
-          setTurnThrows([]);
-          setWind(nextWind);
-          sceneRef.current?.clearDarts();
-          sceneRef.current?.setConfig({
-            activePlayerIdx: nextCur,
-            wind: nextWind,
-            locked: updated[nextCur].isAi,
-          });
-          if (updated[nextCur].isAi) {
-            scheduleAiIfNeeded(updated, nextCur, 3, st.cfg, nextWind);
-          }
-        }, 1150);
-      } else if (p.isAi) {
-        scheduleAiIfNeeded(nextPlayers, st.cur, nextDartsLeft, st.cfg, st.wind);
-      }
-    },
-    [flashBanner, lang, rollWind, scheduleAiIfNeeded, sl]
-  );
-
-  const impactRef = useRef(handleDartImpact);
-  impactRef.current = handleDartImpact;
-
-  // Mount Three.js Scene once
   useEffect(() => {
-    if (!mountRef.current) return;
-    const sc = new DartsScene3D(mountRef.current, {
-      onDartImpact: (nx, ny) => impactRef.current(nx, ny),
+    if (!mount.current) return;
+    const s = new DartsScene3D(mount.current, {
+      onDartImpact: (x, y) => impact.current(x, y),
+      onThrow: () => {
+        setAir(true);
+        if (!st.current.match.players[st.current.match.cur].ai) Snd.whoosh();
+      },
+      label: (x, y) => {
+        const m = st.current.match;
+        const h = evalLocal3D(m.rules.wheel, x, y, false);
+        if (h.miss) return '✕';
+        if (h.zero) return '50';
+        const pre = h.kind === 'bull' ? '' : h.mult === 2 ? '2×' : h.mult === 3 ? '3×' : h.mult === 5 ? '5×' : '';
+        const hitCall = !!m.call && callHit(m.call, h);
+        label.current?.classList.toggle('good', hitCall);
+        const ok = m.call ? (hitCall ? ' ×2' : ' ½') : '';
+        return `${pre}${h.kind === 'bull' ? h.pts : h.num}${ok}`;
+      },
+      slow: (x, y) => {
+        const m = st.current.match;
+        return wouldWin(m, evalLocal3D(m.rules.wheel, x, y, false));
+      },
     });
-    sceneRef.current = sc;
-    sc.setWheel(cfg.wheel);
-    sc.setVenue(cfg.venue);
-    sc.setConfig({
-      spinning: cfg.spin,
-      spinSpeed: cfg.speed,
-      wind,
-      throwStyle: cfg.throwStyle,
-      activePlayerIdx: 0,
-      locked: true,
-    });
-    startNewMatch(cfg);
-
+    scene.current = s;
+    s.labelEl = label.current;
+    start(cfg);
+    if (friends) {
+      st.current.menu = true;
+      setMenu(true);
+      lock();
+    }
+    const fit = () => s.setInsets(insets(st.current.cfg));
+    window.addEventListener('resize', fit);
     return () => {
-      clearTimeout(aiTimerRef.current);
-      clearTimeout(turnTimerRef.current);
-      clearTimeout(bannerTimerRef.current);
-      sc.dispose();
-      sceneRef.current = null;
+      window.removeEventListener('resize', fit);
+      clearTimers();
+      s.dispose();
+      scene.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync live config changes (spin, wheel, throwStyle) to 3D scene
-  useEffect(() => {
-    if (!sceneRef.current) return;
-    sceneRef.current.setWheel(cfg.wheel);
-    sceneRef.current.setVenue(cfg.venue);
-    sceneRef.current.setConfig({
-      spinning: cfg.spin,
-      spinSpeed: cfg.speed,
-      throwStyle: cfg.throwStyle,
-      locked: showSetup || !!winner || players[cur]?.isAi,
-    });
-  }, [cfg.wheel, cfg.venue, cfg.spin, cfg.speed, cfg.throwStyle, showSetup, winner, players, cur]);
+  useEffect(lock, [menu, end, busy, match.cur]);
 
-  const handleFocus = useCallback(() => {
-    if (focusCooling || showSetup || winner || players[cur]?.isAi) return;
-    Snd.init();
-    if (sceneRef.current?.triggerFocus()) {
+  const steady = useCallback(() => {
+    if (charges < 1 || calm || st.current.busy || st.current.menu) return;
+    if (scene.current?.triggerFocus()) {
       Snd.focusIn();
-      setFocusCooling(true);
-      window.setTimeout(() => {
-        Snd.focusOut();
-        setFocusCooling(false);
-      }, 2600);
+      buzz(12);
+      setCalm(true);
+      setCharges((n) => n - 1);
     }
-  }, [focusCooling, showSetup, winner, players, cur]);
+  }, [calm, charges]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'KeyF' || e.code === 'Space') {
-        if (!showSetup && !winner) {
-          e.preventDefault();
-          handleFocus();
-        }
+    const k = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !menu && !end) {
+        e.preventDefault();
+        steady();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [handleFocus, showSetup, winner]);
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [steady, menu, end]);
 
-  const activePlayer = players[cur] || players[0];
-  const route =
-    !activePlayer.isAi && activePlayer.opened && activePlayer.score <= WHEELS[cfg.wheel].coMax
-      ? findCheckout(cfg.wheel, activePlayer.score, Math.max(1, dartsLeft), cfg.outMode, cfg.zeroBonus)
-      : null;
-  const vsAi = cfg.mode === 'ai';
+  const { mode } = match.rules;
+  const me = match.players[match.cur];
+  const vsAi = cfg.vs === 'ai';
   const lvl = LEVELS.indexOf(cfg.aiLevel);
   const rival = RIVALS.darts[lvl];
-  const mine = !end && !activePlayer.isAi && dartsLeft > 0;
-  // pri treh ali štirih igralcih pokažemo tistega na potezi in naslednjega
-  const shown = players.length <= 2 ? players : [players[cur], players[(cur + 1) % players.length]];
+  const mine = !end && !busy && !me.ai;
+  const face = (id: number) => (vsAi && id === 1 ? rival.face : FACES[id]);
+  const route = mode === 'x01' && mine && me.score <= WHEELS[match.rules.wheel].coMax ? findCheckout(match.rules.wheel, me.score, match.left, match.rules.out, false) : null;
+  const canCall = mode === 'ruleta' && mine && match.throws.length === 0;
+  const call = CALLS.find((x) => x[0] === match.call);
+  const changed = JSON.stringify(draft) !== JSON.stringify(cfg);
 
   return (
     <div className="stage side-ui" style={{ background: '#4a1c22' }}>
-      <div ref={mountRef} className="gl" />
+      <div ref={mount} className="gl" style={{ touchAction: 'none' }} />
+      <div ref={label} className="aimtag" />
 
-      <TopBar
-        lang={lang}
-        onMenu={() => {
-          setDraft(cfg);
-          setShowSetup(true);
-        }}
-      >
-        {shown.map((p) => (
-          <Side key={p.id} name={p.name} face={p.isAi ? rival.face : undefined} on={p.id === activePlayer.id}>
-            <strong>{p.score}</strong>
+      <TopBar lang={lang} onMenu={() => { setDraft(cfg); setMenu(true); }}>
+        {match.players.map((p) => (
+          <Side key={p.id} name={p.name} face={face(p.id)} on={p.id === match.cur} small={match.players.length > 2}>
+            {mode === 'knock' ? (
+              <span className="lives" role="img" aria-label={L(`Življenja: ${p.lives}`, `Lives: ${p.lives}`)}>
+                {[1, 2, 3].map((k) => <Heart key={k} size={match.players.length > 2 ? 11 : 16} className={k <= p.lives ? 'on' : ''} />)}
+              </span>
+            ) : (
+              <strong>{mode === 'clock' ? Math.min(20, p.next) : p.score}</strong>
+            )}
           </Side>
         ))}
       </TopBar>
+      {say && <p className="say" key={say}>{say}</p>}
 
       <div className="under">
-        {[0, 1, 2].map((i) => (
-          <span key={i} className="throws">
-            <i className={turnThrows[i] ? '' : 'n'}>{turnThrows[i]?.label ?? '–'}</i>
-          </span>
-        ))}
-        {route && mine && (
-          <span className="pill lit">
-            {sl ? 'Za konec' : 'To finish'} {route.map((x) => x.l).join(', ')}
-          </span>
+        {mode === 'cricket' ? (
+          <table className="marks">
+            <tbody>
+              <tr>
+                <th />
+                {CRICKET.map((n) => <th key={n}>{n === 25 ? '●' : n}</th>)}
+              </tr>
+              {match.players.map((p) => (
+                <tr key={p.id} className={p.id === match.cur ? 'on' : ''}>
+                  <td>{p.name.slice(0, 7)}</td>
+                  {p.marks.map((k, i) => <td key={i} aria-label={`${k}/3`} className={k >= 3 ? 'c' : ''}>{['', '/', '✕', '●'][k]}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <>
+            {mode === 'ruleta' && <span className="pill">{match.round > ROUNDS ? L('Podaljšek', 'Overtime') : `${L('Krog', 'Round')} ${match.round}/${ROUNDS}`}</span>}
+            <span className="throws">
+              {Array.from({ length: Math.max(3, match.throws.length + match.left) }, (_, i) => (
+                <i key={i} className={match.throws[i] ? '' : 'n'}>{match.throws[i] ?? '–'}</i>
+              ))}
+            </span>
+            {call && !canCall && <span className="pill" style={{ background: call[3] }}>{L(call[1], call[2])}</span>}
+          </>
         )}
-        {VENUES[cfg.venue].hasWind && (
-          <span className="pill">
-            <Wind size={17} /> {wind >= 0 ? '→' : '←'} {Math.abs(wind * 3.5).toFixed(1)} m/s
-          </span>
-        )}
+        {mode === 'knock' && match.toBeat > 0 && <span className={`pill ${match.turnPts >= match.toBeat ? 'lit' : ''}`}>{L('Dosezi', 'Reach')} {match.toBeat}, {L('imaš', 'you have')} {match.turnPts}</span>}
+        {mode === 'clock' && !end && <span className="pill lit">{L('Na vrsti je', 'Next up')} {Math.min(20, me.next)}</span>}
+        {route && <span className="pill lit">{L('Za konec', 'To finish')} {route.map((x) => nice(x.l)).join(', ')}</span>}
+        {VENUES[cfg.venue].hasWind && <span className="pill"><Wind size={17} /> {wind >= 0 ? '→' : '←'} {Math.abs(wind * 3.5).toFixed(1)}</span>}
       </div>
 
-      {banner && (
-        <div className={`shout ${banner.tone || 'gold'}`} key={banner.title}>
-          {banner.title}
-          {banner.sub && <small>{banner.sub}</small>}
-        </div>
-      )}
+      {shout && <div className={`shout ${shout.tone || 'gold'}`} key={shout.k}>{shout.title}{shout.sub && <small>{shout.sub}</small>}</div>}
 
-      <div className="foot" style={{ pointerEvents: 'none' }}>
-        {mine && hint && (
-          <p className="hint">
-            {cfg.throwStyle === 'sling'
-              ? sl ? 'Pritisni na polje, povleci prst nazaj, da obroč postane zelen, in spusti.' : 'Press a field, pull back until the ring turns green, then let go.'
-              : sl ? 'Podrsaj navzgor proti polju.' : 'Swipe up towards a field.'}
-          </p>
+      <div className="foot" style={{ pointerEvents: 'none', opacity: air ? 0 : 1, transition: 'opacity .15s' }}>
+        {mine && (canCall ? !callHint && hint : hint) && (
+          <p className="hint">{L('Drži prst na tarči. Ko krog postane zelen, spusti.', 'Hold your finger on the board. When the circle turns green, let go.')}</p>
         )}
-        {mine && (
-          <div className="focus">
-            <Big kind="soft" style={{ pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }} onClick={handleFocus} disabled={focusCooling}>
-              <Hand size={19} /> {focusCooling ? (sl ? 'Roka je mirna' : 'Hand is steady') : sl ? 'Umiri roko' : 'Steady hand'}
-            </Big>
+        {canCall && callHint && <p className="hint">{L('Najprej napovej. Prava napoved podvoji točke, napačna jih razpolovi.', 'Make your call first. A right call doubles the points, a wrong one halves them.')}</p>}
+        {canCall && (
+          <div className="calls" style={{ pointerEvents: 'auto' }}>
+            {CALLS.map(([id, a, b, col]) => (
+              <button
+                key={id}
+                aria-pressed={match.call === id}
+                style={{ background: col }}
+                onClick={() => {
+                  tap();
+                  buzz(8);
+                  callHintDone();
+                  put({ ...match, call: match.call === id ? null : id });
+                }}
+              >
+                {L(a, b)}
+              </button>
+            ))}
           </div>
         )}
+        {mine && (
+          <button className={`pill steady ${calm ? 'lit' : ''}`} style={{ pointerEvents: 'auto' }} disabled={!calm && charges < 1} onClick={steady}>
+            <Hand size={19} /> {calm ? L('Roka je mirna', 'Hand is steady') : L('Umiri roko', 'Steady hand')}
+            <span className="ch" aria-label={L(`Še ${charges}`, `${charges} left`)}>{[1, 2, 3].map((k) => <i key={k} className={k <= charges ? 'on' : ''} />)}</span>
+          </button>
+        )}
       </div>
 
-      {showSetup && (
-        <MatchSheet
-          lang={lang}
-          title={sl ? 'Pikado' : 'Darts'}
-          changed={JSON.stringify(draft) !== JSON.stringify(cfg)}
-          onClose={() => setShowSetup(false)}
-          onStart={() => startNewMatch(draft)}
-          onHome={onExit}
-        >
-          <Seg
-            label={sl ? 'Nasprotnik' : 'Opponent'}
-            value={draft.mode}
-            options={[['ai', sl ? 'Proti rivalu' : 'Versus rival'], ['local', sl ? 'Družba' : 'Friends']]}
-            onChange={(mode) => setDraft({ ...draft, mode })}
-          />
-          {draft.mode === 'ai' ? (
+      {menu && (
+        <MatchSheet lang={lang} title={sl ? 'Pikado' : 'Darts'} changed={changed || friends && match.players[0].darts === 0 && cfg.vs === 'friends'} onClose={() => setMenu(false)} onStart={() => start(draft)} onHome={onExit}>
+          <Seg label={L('S kom', 'With whom')} value={draft.vs} options={[['ai', L('Proti rivalu', 'Versus rival')], ['friends', L('Družba', 'Friends')]]} onChange={(vs) => setDraft({ ...draft, vs })} />
+          {draft.vs === 'ai' ? (
             <RivalPick lang={lang} list={RIVALS.darts} value={LEVELS.indexOf(draft.aiLevel)} onChange={(i) => setDraft({ ...draft, aiLevel: LEVELS[i] })} />
           ) : (
-            <Field label={sl ? 'Koliko vas igra' : 'How many players'}>
-              <Seg label={sl ? 'Igralci' : 'Players'} value={draft.playerCount} options={[[1, '1'], [2, '2'], [3, '3'], [4, '4']]} onChange={(playerCount) => setDraft({ ...draft, playerCount })} />
+            <Field label={L('Koliko vas igra', 'How many players')}>
+              <Seg label={L('Igralci', 'Players')} value={draft.count} options={[[2, '2'], [3, '3'], [4, '4']]} onChange={(count) => setDraft({ ...draft, count })} />
             </Field>
           )}
-          <Field label={sl ? 'Tarča' : 'Board'}>
-            <Seg<WheelId> label={sl ? 'Tarča' : 'Board'} value={draft.wheel} options={[['roulette', sl ? 'Ruleta' : 'Roulette'], ['dart', sl ? 'Klasična' : 'Classic'], ['mini', '1–11']]} onChange={(wheel) => setDraft({ ...draft, wheel })} />
-          </Field>
+          <div>
+            <Field label={L('Način', 'Mode')}>
+              <Seg<ModeId> label={L('Način', 'Mode')} value={draft.mode} options={(Object.keys(MODE_NAME) as ModeId[]).map((m) => [m, MODE_NAME[m][sl ? 0 : 1]])} onChange={(m) => setDraft({ ...draft, mode: m })} />
+            </Field>
+            <p className="says">{MODE_SAY[draft.mode][sl ? 0 : 1]}</p>
+          </div>
           <details className="more">
-            <summary>{sl ? 'Več nastavitev' : 'More settings'}</summary>
+            <summary>{L('Več nastavitev', 'More settings')}</summary>
             <div>
-              <Field label={sl ? 'Začetne točke' : 'Start from'}>
-                <Seg label={sl ? 'Točke' : 'Points'} value={draft.start} options={[[301, '301'], [501, '501'], [901, '901']]} onChange={(start) => setDraft({ ...draft, start })} />
-              </Field>
-              <Field label={sl ? 'Zaključek' : 'Finish on'}>
-                <Seg<InOutMode> label={sl ? 'Zaključek' : 'Finish'} value={draft.outMode} options={[['straight', sl ? 'Katerokoli' : 'Any'], ['double', sl ? 'Dvojno' : 'Double'], ['master', sl ? 'Dvojno ali trojno' : 'Double or treble']]} onChange={(outMode) => setDraft({ ...draft, outMode })} />
-              </Field>
-              <Field label={sl ? 'Kolo' : 'Wheel'}>
-                <Seg label={sl ? 'Vrtenje' : 'Spin'} value={draft.spin ? 1 : 0} options={[[1, sl ? 'Se vrti' : 'Spins'], [0, sl ? 'Miruje' : 'Still']]} onChange={(v) => setDraft({ ...draft, spin: !!v })} />
-              </Field>
-              <Field label={sl ? 'Met' : 'Throw'}>
-                <Seg<ThrowStyle> label={sl ? 'Met' : 'Throw'} value={draft.throwStyle} options={[['sling', sl ? 'Povleci nazaj' : 'Pull back'], ['flick', sl ? 'Podrsaj gor' : 'Swipe up']]} onChange={(throwStyle) => setDraft({ ...draft, throwStyle })} />
-              </Field>
-              <Field label={sl ? 'Prostor' : 'Room'}>
-                <Seg<VenueId> label={sl ? 'Prostor' : 'Room'} value={draft.venue} options={[['lounge', 'Salon'], ['neon', sl ? 'Bulvar' : 'Boulevard'], ['yacht', sl ? 'Riviera, veter' : 'Riviera, wind'], ['alpine', sl ? 'Koča' : 'Chalet']]} onChange={(venue) => setDraft({ ...draft, venue })} />
+              {draft.mode === 'x01' && (
+                <>
+                  <Field label={L('Začetne točke', 'Start from')}>
+                    <Seg label={L('Točke', 'Points')} value={draft.start} options={[[301, '301'], [501, '501']]} onChange={(v) => setDraft({ ...draft, start: v })} />
+                  </Field>
+                  <Field label={L('Zaključek', 'Finish on')}>
+                    <Seg<InOutMode> label={L('Zaključek', 'Finish')} value={draft.out} options={[['straight', L('Katerokoli', 'Any')], ['double', L('Dvojno', 'Double')], ['master', L('Dvojno ali trojno', 'Double or treble')]]} onChange={(out) => setDraft({ ...draft, out })} />
+                  </Field>
+                  <Field label={L('Tarča', 'Board')}>
+                    <Seg<WheelId> label={L('Tarča', 'Board')} value={draft.wheel} options={[['dart', L('Klasična', 'Classic')], ['roulette', L('Ruleta', 'Roulette')], ['mini', '1–11']]} onChange={(wheel) => setDraft({ ...draft, wheel })} />
+                  </Field>
+                  <Seg label={L('Vrtenje', 'Spin')} value={draft.spin ? 1 : 0} options={[[0, L('Tarča miruje', 'Board is still')], [1, L('Tarča se vrti', 'Board spins')]]} onChange={(v) => setDraft({ ...draft, spin: !!v })} />
+                </>
+              )}
+              <Field label={L('Prostor', 'Room')}>
+                <Seg<VenueId> label={L('Prostor', 'Room')} value={draft.venue} options={[['lounge', 'Salon'], ['neon', L('Bulvar', 'Boulevard')], ['yacht', L('Riviera, veter', 'Riviera, wind')], ['alpine', L('Koča', 'Chalet')]]} onChange={(venue) => setDraft({ ...draft, venue })} />
               </Field>
             </div>
           </details>
@@ -549,11 +449,31 @@ export const DartsGame: React.FC<Props> = ({ lang, onExit }) => {
           info={end}
           rival={vsAi ? rival : undefined}
           next={vsAi ? RIVALS.darts[lvl + 1] : undefined}
-          onAgain={() => startNewMatch(cfg)}
-          onNext={() => startNewMatch({ ...cfg, aiLevel: LEVELS[lvl + 1] })}
+          onAgain={() => start(cfg)}
+          onNext={() => start({ ...cfg, aiLevel: LEVELS[lvl + 1] })}
           onHome={onExit}
         />
       )}
     </div>
   );
 };
+
+function makeMatch(c: DartsConfig, lang: Lang): Match {
+  const sl = lang === 'sl';
+  const names =
+    c.vs === 'ai'
+      ? [{ name: sl ? 'Ti' : 'You', ai: false }, { name: rivalShort(RIVALS.darts[LEVELS.indexOf(c.aiLevel)], lang), ai: true }]
+      : Array.from({ length: c.count }, (_, i) => ({ name: sl ? `Igralec ${i + 1}` : `Player ${i + 1}`, ai: false }));
+  return newMatch({ mode: c.mode, start: c.start, out: c.out, wheel: wheelFor(c.mode, c.wheel) }, names);
+}
+
+/** Prostor, ki ga tarči pustijo gumbi. */
+function insets(c: DartsConfig) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (h > w) {
+    const rows = c.mode === 'cricket' ? (c.vs === 'ai' ? 2 : c.count) * 24 + 22 : 0;
+    return { t: 124 + rows, r: 10, b: 176, l: 10 };
+  }
+  return h < 500 ? { t: 64, r: 20, b: 10, l: 250 } : { t: c.mode === 'cricket' ? 200 : 128, r: 20, b: 160, l: 20 };
+}

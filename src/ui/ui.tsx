@@ -103,8 +103,8 @@ export const TopBar: React.FC<{ lang: Lang; onMenu: () => void; children?: React
   </header>
 );
 
-export const Side: React.FC<{ name: string; face?: FaceSpec; on: boolean; children: React.ReactNode }> = ({ name, face, on, children }) => (
-  <div className={`side ${on ? 'on' : ''}`}>
+export const Side: React.FC<{ name: string; face?: FaceSpec; on: boolean; small?: boolean; children: React.ReactNode }> = ({ name, face, on, small, children }) => (
+  <div className={`side ${on ? 'on' : ''} ${small ? 'small' : ''}`}>
     <Face f={face || YOU} size={34} />
     <div>
       <span>{name}</span>
