@@ -16,9 +16,13 @@ import {
   getPoolParams,
   PoolBall,
   PoolStyle,
+  NO_SPIN,
+  pocketInLine,
+  previewCue,
   rayCastAim,
   remainingInGroup,
   TABLE_L,
+  Spin,
   TABLE_W,
   typeOfBall,
 } from './poolLogic';
@@ -28,11 +32,14 @@ export type PoolCamMode = 'salon' | 'overhead';
 export interface PoolSceneCallbacks {
   onAimChange: (angle: number) => void;
   onCueBallMoved: (x: number, y: number) => void;
+  onAimEnd?: () => void;
 }
 
 const SCALE = 0.04; // 254 -> 10.16 world units, 127 -> 5.08 world units
 const HALF_L = (TABLE_L * SCALE) / 2;
 const HALF_W = (TABLE_W * SCALE) / 2;
+/** globina odbojne gume med igralno ploskvijo in lesom */
+const EDGE = 0.2;
 
 export class PoolScene3D {
   private studio: StudioContext;
@@ -43,10 +50,13 @@ export class PoolScene3D {
   private aimGroup: THREE.Group;
 
   private ballMeshes = new Map<number, { mesh: THREE.Mesh; shadow: THREE.Mesh; prevX: number; prevY: number }>();
-  private aimLine: THREE.Line;
+  private aimLine: THREE.Mesh;
   private ghostRing: THREE.Mesh;
-  private objLine: THREE.Line;
-  private deflLine: THREE.Line;
+  private objLine: THREE.Mesh;
+  private pathDots: THREE.InstancedMesh;
+  private spin: Spin = NO_SPIN;
+  private pocketGlow!: THREE.Mesh;
+  private dummy = new THREE.Object3D();
   private bihRing: THREE.Mesh;
 
   private style: PoolStyle = 'cue';
@@ -127,15 +137,21 @@ export class PoolScene3D {
     scene.add(this.tableGroup, this.ballsGroup, this.strikerGroup, this.aimGroup);
 
     // Build Aim Helpers
-    const makeLine = (hex: number, opacity: number) => {
-      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-      const mat = new THREE.LineBasicMaterial({ color: hex, transparent: true, opacity });
-      return new THREE.Line(geo, mat);
+    // trakovi namesto črt: na ostrih telefonih je navadna črta komaj vidna
+    const ribbon = (hex: number, opacity: number, wide: number) => {
+      const geo = new THREE.PlaneGeometry(1, wide);
+      geo.rotateX(-Math.PI / 2);
+      return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false }));
     };
-    this.aimLine = makeLine(0xfbf3e0, 0.88);
-    this.objLine = makeLine(0x3ce39e, 0.95);
-    this.deflLine = makeLine(0xfbf3e0, 0.42);
-    this.aimGroup.add(this.aimLine, this.objLine, this.deflLine);
+    this.aimLine = ribbon(0xfff5e4, 0.75, 0.035);
+    this.objLine = ribbon(0x5dffb0, 0.95, 0.055);
+    const dotGeo = new THREE.CircleGeometry(0.036, 12);
+    dotGeo.rotateX(-Math.PI / 2);
+    this.pathDots = new THREE.InstancedMesh(dotGeo, new THREE.MeshBasicMaterial({ color: 0xfff5e4, transparent: true, opacity: 0.85, depthWrite: false }), 14);
+    this.pathDots.frustumCulled = false;
+    this.pocketGlow = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.36, 36), new THREE.MeshBasicMaterial({ color: 0x5dffb0, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthTest: false }));
+    this.pocketGlow.rotation.x = -Math.PI / 2;
+    this.aimGroup.add(this.aimLine, this.objLine, this.pathDots, this.pocketGlow);
 
     const brWorld = getPoolParams(style).br * SCALE;
     this.ghostRing = new THREE.Mesh(
@@ -216,7 +232,7 @@ export class PoolScene3D {
     });
 
     const underBox = new THREE.Mesh(
-      new THREE.BoxGeometry(HALF_L * 2 + railW * 1.4, 0.72, HALF_W * 2 + railW * 1.4),
+      new THREE.BoxGeometry(HALF_L * 2 + EDGE * 2 + railW * 1.5, 0.72, HALF_W * 2 + EDGE * 2 + railW * 1.5),
       railMat
     );
     underBox.position.y = -0.4;
@@ -239,7 +255,7 @@ export class PoolScene3D {
     const feltTex = createFeltTexture(renderer, foot ? 'turf' : blue ? 'royal' : 'emerald');
     feltTex.repeat.set(foot ? 2 : 1, 1);
     const surface = new THREE.Mesh(
-      new THREE.PlaneGeometry(HALF_L * 2, HALF_W * 2),
+      new THREE.PlaneGeometry(HALF_L * 2 + 0.6, HALF_W * 2 + 0.6),
       new THREE.MeshStandardMaterial({ map: feltTex, roughness: 0.86, metalness: 0.02 })
     );
     surface.rotation.x = -Math.PI / 2;
@@ -274,33 +290,62 @@ export class PoolScene3D {
       this.tableGroup.add(spot);
     }
 
-    // 4 Outer Rails + Inner Cushions
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(HALF_L * 2 + railW * 2, railH, railW), railMat);
-    topRail.position.set(0, railH * 0.4, -HALF_W - railW / 2);
-    const botRail = topRail.clone();
-    botRail.position.z = HALF_W + railW / 2;
-
-    const leftRail = new THREE.Mesh(new THREE.BoxGeometry(railW, railH, HALF_W * 2), railMat);
-    leftRail.position.set(-HALF_L - railW / 2, railH * 0.4, 0);
-    const rightRail = leftRail.clone();
-    rightRail.position.x = HALF_L + railW / 2;
-    this.tableGroup.add(topRail, botRail, leftRail, rightRail);
-
-    // 6 Cushion strips between pockets
-    const cushThick = 0.14;
-    const segLen = HALF_L - pr * 2.1;
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const c = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.22, cushThick), cushionMat);
-        c.position.set(sx * (HALF_L / 2 + pr * 0.08), 0.11, sz * (HALF_W + cushThick * 0.25));
-        this.tableGroup.add(c);
+    // Les: en kos z izrezi za luknje. Rob izreza je zunanji rob gume ali krog luknje, kar je dlje od sredine.
+    const holeR = pr * 1.28;
+    const ox = HALF_L + EDGE + railW;
+    const oz = HALF_W + EDGE + railW;
+    const frame = new THREE.Shape();
+    const rr = 0.42;
+    frame.moveTo(-ox + rr, -oz);
+    frame.lineTo(ox - rr, -oz);
+    frame.quadraticCurveTo(ox, -oz, ox, -oz + rr);
+    frame.lineTo(ox, oz - rr);
+    frame.quadraticCurveTo(ox, oz, ox - rr, oz);
+    frame.lineTo(-ox + rr, oz);
+    frame.quadraticCurveTo(-ox, oz, -ox, oz - rr);
+    frame.lineTo(-ox, -oz + rr);
+    frame.quadraticCurveTo(-ox, -oz, -ox + rr, -oz);
+    const centers = params.pockets.map(([x, y]) => this.toWorld(x, y));
+    const cut: THREE.Vector2[] = [];
+    for (let i = 0; i < 900; i++) {
+      const a = (i / 900) * Math.PI * 2;
+      const c = Math.cos(a);
+      const q = Math.sin(a);
+      let r = Math.min((HALF_L + EDGE) / Math.max(1e-6, Math.abs(c)), (HALF_W + EDGE) / Math.max(1e-6, Math.abs(q)));
+      for (const [wx, wz] of centers) {
+        const m = wx * c + wz * q;
+        const disc = holeR * holeR - (wx * wx + wz * wz - m * m);
+        if (m > 0 && disc > 0) r = Math.max(r, m + Math.sqrt(disc));
       }
+      cut.push(new THREE.Vector2(c * r, q * r));
     }
-    const endSegLen = HALF_W * 2 - pr * 2.4;
-    for (const sx of [-1, 1]) {
-      const c = new THREE.Mesh(new THREE.BoxGeometry(cushThick, 0.22, endSegLen), cushionMat);
-      c.position.set(sx * (HALF_L + cushThick * 0.25), 0.11, 0);
-      this.tableGroup.add(c);
+    frame.holes.push(new THREE.Path(cut));
+    const flat = (shape: THREE.Shape, h: number, y: number, mat: THREE.Material, bevel: number) => {
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 10 });
+      geo.rotateX(Math.PI / 2);
+      const m = new THREE.Mesh(geo, mat);
+      m.position.y = y + h;
+      m.castShadow = m.receiveShadow = !isSoftwareGl;
+      this.tableGroup.add(m);
+    };
+    walnutTex.repeat.set(0.22, 0.22);
+    flat(frame, railH + 0.02, -0.08, railMat, 0.03);
+
+    // guma sledi istim robovom, od katerih se krogle odbijajo
+    const c0 = params.corner;
+    const m0 = params.side;
+    const L = TABLE_L;
+    const W = TABLE_W;
+    const e = EDGE / SCALE;
+    const cushions: [number, number][][] = [];
+    for (const [y, o] of [[0, -1], [W, 1]] as const) {
+      cushions.push([[c0, y], [L / 2 - m0, y], [L / 2 - m0 + 1.1, y + o * e], [c0 - 3.75, y + o * e]]);
+      cushions.push([[L / 2 + m0, y], [L - c0, y], [L - c0 + 3.75, y + o * e], [L / 2 + m0 - 1.1, y + o * e]]);
+    }
+    for (const [x, o] of [[0, -1], [L, 1]] as const) cushions.push([[x, c0], [x, W - c0], [x + o * e, W - c0 + 3.75], [x + o * e, c0 - 3.75]]);
+    for (const poly of cushions) {
+      const sh = new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(...this.toWorld(x, y))));
+      flat(sh, 0.2, 0, cushionMat, 0);
     }
 
     // Brass Corner Castings & Diamond Sights
@@ -315,7 +360,7 @@ export class PoolScene3D {
       for (const sz of [-1, 1]) {
         const d = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), diamondMat);
         d.scale.set(1.2, 0.25, 0.8);
-        d.position.set(dx, railH * 0.9, sz * (HALF_W + railW * 0.5));
+        d.position.set(dx, railH - 0.02, sz * (HALF_W + EDGE + railW * 0.5));
         this.tableGroup.add(d);
       }
     }
@@ -324,26 +369,25 @@ export class PoolScene3D {
       for (const sx of [-1, 1]) {
         const d = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), diamondMat);
         d.scale.set(0.8, 0.25, 1.2);
-        d.position.set(sx * (HALF_L + railW * 0.5), railH * 0.9, dz);
+        d.position.set(sx * (HALF_L + EDGE + railW * 0.5), railH - 0.02, dz);
         this.tableGroup.add(d);
       }
     }
 
-    // 6 Recessed Pockets + Metallic Rings
-    const holeMat = new THREE.MeshBasicMaterial({ color: 0x050404 });
-    const pocketRimMat = foot
-      ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.2 })
-      : brassMat;
-    for (const [px, py] of params.pockets) {
-      const [wx, wz] = this.toWorld(px, py);
-      const hole = new THREE.Mesh(new THREE.CircleGeometry(pr * 1.06, 28), holeMat);
+    // Luknje: temno dno in medeninast obroč na lesu
+    const holeMat = new THREE.MeshBasicMaterial({ color: 0x0a0605 });
+    const rimMat = foot ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }) : brassMat;
+    for (const [wx, wz] of centers) {
+      const hole = new THREE.Mesh(new THREE.CircleGeometry(holeR * 1.02, 36), holeMat);
       hole.rotation.x = -Math.PI / 2;
       hole.position.set(wx, 0.012, wz);
       this.tableGroup.add(hole);
-
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(pr * 1.12, 0.045, 10, 28), pocketRimMat);
+      const out = Math.atan2(Math.sign(Math.round(wz)) * 1, Math.abs(wx) < 0.5 ? 0 : Math.sign(wx));
+      const span = Math.abs(wx) < 0.5 ? 1.5 : 2.35;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(holeR * 1.03, 0.035, 8, 30, span), rimMat);
       rim.rotation.x = Math.PI / 2;
-      rim.position.set(wx, 0.04, wz);
+      rim.rotation.z = out - span / 2;
+      rim.position.set(wx, railH - 0.03, wz);
       this.tableGroup.add(rim);
     }
   }
@@ -422,7 +466,7 @@ export class PoolScene3D {
   public setStyle(style: PoolStyle): void {
     if (this.style === style) return;
     this.style = style;
-    this.studio.scene.background = new THREE.Color(style === 'foot' ? 0x101d15 : 0x160f0a);
+    this.studio.scene.background = new THREE.Color(style === 'foot' ? 0x23452b : 0x43261c);
     this.buildTable();
     this.buildStriker();
     // Rebuild ball meshes with updated radius & football/billiard textures
@@ -455,7 +499,9 @@ export class PoolScene3D {
     ballInHand: boolean;
     activeGroup: BallGroup;
     isAiTurn: boolean;
+    spin: Spin;
   }): void {
+    this.spin = state.spin;
     this.ballsRef = state.balls;
     this.aimAngle = state.aim;
     this.aimPower = state.power;
@@ -467,11 +513,16 @@ export class PoolScene3D {
     const brWorld = getPoolParams(this.style).br * SCALE;
     this.shadowTex ??= createContactShadowTexture();
     const shadowTex = this.shadowTex;
+    if (this.ballMeshes.size > state.balls.length) {
+      this.ballMeshes.forEach((e, n) => {
+        if (!state.balls.some((b) => b.n === n)) e.mesh.visible = e.shadow.visible = false;
+      });
+    }
 
     for (const b of state.balls) {
       let entry = this.ballMeshes.get(b.n);
       if (!entry) {
-        const tex = createPoolBallTexture(this.studio.renderer, b.n, this.style === 'foot');
+        const tex = createPoolBallTexture(this.studio.renderer, b.n >= 20 ? 8 : b.n, this.style === 'foot');
         const mat = new THREE.MeshPhysicalMaterial({
           map: tex,
           roughness: this.style === 'foot' ? 0.38 : 0.12,
@@ -566,47 +617,62 @@ export class PoolScene3D {
     const gy = cb.y + dy * rc.t;
     const [gwx, gwz] = this.toWorld(gx, gy);
 
-    // Aim ray from cue ball to ghost ball
-    this.aimLine.geometry.setFromPoints([
-      new THREE.Vector3(cx + dx * brWorld, 0.03, cz + dy * brWorld),
-      new THREE.Vector3(gwx, 0.03, gwz),
-    ]);
+    this.lay(this.aimLine, cx + dx * brWorld, cz + dy * brWorld, gwx, gwz, 0.03);
     this.ghostRing.position.set(gwx, 0.02, gwz);
 
+    let shown = 0;
+    this.pocketGlow.visible = false;
     if (rc.ball) {
       const b = rc.ball;
       const [bwx, bwz] = this.toWorld(b.x, b.y);
       const nx = (b.x - gx) / (2 * params.br);
       const ny = (b.y - gy) / (2 * params.br);
       const cleared = this.activeGroup ? remainingInGroup(this.ballsRef, this.activeGroup) === 0 : false;
-      const legal = !this.activeGroup
-        ? b.n !== 8
-        : typeOfBall(b.n) === this.activeGroup || (cleared && b.n === 8);
-
-      (this.objLine.material as THREE.LineBasicMaterial).color.setHex(legal ? 0x3ce39e : 0xff5a6e);
+      const kind = typeOfBall(b.n);
+      const legal = !this.activeGroup ? kind !== 'eight' : kind === this.activeGroup || (cleared && kind === 'eight');
+      (this.objLine.material as THREE.MeshBasicMaterial).color.setHex(legal ? 0x5dffb0 : 0xff5a4a);
       this.objLine.visible = true;
-      this.objLine.geometry.setFromPoints([
-        new THREE.Vector3(bwx, 0.032, bwz),
-        new THREE.Vector3(bwx + nx * 1.4, 0.032, bwz + ny * 1.4),
-      ]);
+      this.lay(this.objLine, bwx, bwz, bwx + nx * 1.5, bwz + ny * 1.5, 0.032);
 
-      const dot = dx * nx + dy * ny;
-      const tx = dx - dot * nx;
-      const ty = dy - dot * ny;
-      this.deflLine.visible = true;
-      this.deflLine.geometry.setFromPoints([
-        new THREE.Vector3(gwx, 0.028, gwz),
-        new THREE.Vector3(gwx + tx * 0.75, 0.028, gwz + ty * 0.75),
-      ]);
+      const hole = legal && !this.isAiTurn ? pocketInLine(this.ballsRef, b, nx, ny, params) : -1;
+      if (hole >= 0) {
+        const [hx, hz] = this.toWorld(...params.pockets[hole]);
+        this.pocketGlow.visible = true;
+        this.pocketGlow.position.set(hx, 0.3, hz);
+      }
+
+      // pot bele po trku, z upoštevano močjo in rotacijo
+      if (!this.isAiTurn) {
+        const path = previewCue(this.ballsRef, this.aimAngle, this.aimPower > 0.06 ? this.aimPower : 0.45, this.spin, params, 46);
+        let next = 0;
+        let len = 0;
+        for (let i = 1; i < path.length && shown < 14; i++) {
+          len += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+          if (len < next) continue;
+          next += 3.4;
+          const [px, pz] = this.toWorld(path[i][0], path[i][1]);
+          this.dummy.position.set(px, 0.034, pz);
+          this.dummy.scale.setScalar(1 - shown * 0.05);
+          this.dummy.updateMatrix();
+          this.pathDots.setMatrixAt(shown++, this.dummy.matrix);
+        }
+        this.pathDots.instanceMatrix.needsUpdate = true;
+      }
     } else {
       this.objLine.visible = false;
-      this.deflLine.visible = false;
     }
+    this.pathDots.count = shown;
 
     this.bihRing.visible = this.ballInHand && !this.isAiTurn;
     if (this.bihRing.visible) {
       this.bihRing.position.set(cx, 0.022, cz);
     }
+  }
+
+  private lay(m: THREE.Mesh, x0: number, z0: number, x1: number, z1: number, y: number): void {
+    m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+    m.scale.set(Math.max(0.001, Math.hypot(x1 - x0, z1 - z0)), 1, 1);
+    m.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
   }
 
   private screenToTable(clientX: number, clientY: number): [number, number] | null {
@@ -670,6 +736,7 @@ export class PoolScene3D {
       const cb = this.ballsRef[0];
       this.callbacks.onAimChange(Math.atan2(this.downAt[1] - cb.y, this.downAt[0] - cb.x));
     }
+    if (this.dragMode === 'aim' && this.moved > 0.012) this.callbacks.onAimEnd?.();
     this.dragMode = 'none';
   };
 
@@ -678,8 +745,8 @@ export class PoolScene3D {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     const tall = h > w;
-    const ex = HALF_L + 0.62;
-    const ez = HALF_W + 0.62;
+    const ex = HALF_L + 0.8;
+    const ez = HALF_W + 0.8;
     const pts: THREE.Vector3[] = [];
     for (const x of [-ex, ex]) for (const z of [-ez, ez]) pts.push(new THREE.Vector3(x, 0.25, z));
     const over = this.camMode === 'overhead';

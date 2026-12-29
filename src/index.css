@@ -146,3 +146,16 @@ details.more > div { display: grid; gap: 14px; }
 @keyframes fill { from { transform: scaleX(0); } }
 @keyframes fall { to { transform: translate(var(--dx), 640px) rotate(var(--r)); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .confetti { display: none; } }
+
+/* rotacija bele in triki */
+.foot.by-spin { padding-right: 104px; align-items: flex-start; }
+@media (orientation: landscape) and (max-height: 480px) { .foot.by-spin { width: 262px; padding-right: 0; } }
+.spin { position: absolute; z-index: 10; right: 8px; bottom: calc(16px + var(--sb)); width: 84px; height: 84px; border-radius: 50%; background: radial-gradient(circle at 36% 30%, #fff 0 18%, #f7ecd8 55%, #d9c3a0); box-shadow: 0 6px 18px rgba(43, 23, 18, .4); touch-action: none; cursor: grab; }
+.spin::before { content: ''; position: absolute; inset: 15%; border-radius: 50%; border: 2px dashed rgba(80, 45, 25, .28); }
+.spin i { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px; border-radius: 10px; background: #e0483f; box-shadow: 0 0 0 3px #fff; }
+@media (max-height: 480px) { .spin { width: 62px; height: 62px; right: 5px; bottom: 6px; } .spin i { width: 16px; height: 16px; margin: -8px; } .power { translate: 0 -62%; } }
+.stars { display: inline-flex; gap: 2px; } .stars svg { fill: var(--sand2); stroke: none; } .stars svg.on { fill: var(--go2); }
+.end .stars svg.on { fill: var(--go); animation: pop .4s cubic-bezier(.2, 1.7, .4, 1) backwards; }
+.grid-t { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 8px; }
+.grid-t button { min-height: 68px; border-radius: 20px; background: var(--sand); display: grid; place-items: center; align-content: center; gap: 3px; font-size: 21px; }
+.grid-t button:disabled { opacity: .45; cursor: default; } .grid-t button[aria-pressed=true] { background: var(--go); } .grid-t button[aria-pressed=true] .stars svg { fill: rgba(51, 32, 26, .2); } .grid-t button[aria-pressed=true] .stars svg.on { fill: var(--ink); }

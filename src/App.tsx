@@ -10,6 +10,8 @@ import { RakaIcon } from './components/RakaLogo';
 import { Zn } from './components/Zn';
 import { HubGameId, HubScene } from './scenes/HubScene';
 import { Face } from './ui/Face';
+import { TRICKS } from './games/pool/tricks';
+import { nextTrick, trickTotal } from './games/pool/TrickSheets';
 import { Big, buzz, firstUnbeaten, loadCfg, Round, saveCfg, Seg, Sheet, tap } from './ui/ui';
 
 // vsaka igra se naloži šele, ko jo igralec odpre
@@ -65,6 +67,7 @@ const Icon: React.FC<{ id: HubGameId }> = ({ id }) => (
 interface Home {
   game: HubGameId;
   foot: boolean;
+  tricks?: boolean;
 }
 
 export default function App() {
@@ -182,7 +185,7 @@ export default function App() {
         <Suspense fallback={null}>
           {playing === 'chess' && <ChessGame lang={lang} onHome={back} />}
           {playing === 'darts' && <DartsGame lang={lang} onExit={back} />}
-          {playing === 'pool' && <PoolGame lang={lang} initialStyle={style ?? 'cue'} onExit={back} />}
+          {playing === 'pool' && <PoolGame lang={lang} initialStyle={home.tricks ? 'cue' : style ?? 'cue'} tricks={home.tricks} onExit={back} />}
           {playing === 'golf' && <GolfGame lang={lang} initialStyle={style ?? 'club'} onExit={back} />}
         </Suspense>
       )}
@@ -235,7 +238,12 @@ export default function App() {
         <div className="pick">
           <h1>{NAME[g][sl ? 0 : 1]}</h1>
           <div className="vs">
-            {rival ? (
+            {g === 'pool' && home.tricks ? (
+              <span>
+                <b>{sl ? `Trik ${nextTrick() + 1} od ${TRICKS.length}` : `Trick ${nextTrick() + 1} of ${TRICKS.length}`}</b>
+                {sl ? `En udarec, vse krogle. Zvezdice: ${trickTotal()}.` : `One shot, every ball. Stars: ${trickTotal()}.`}
+              </span>
+            ) : rival ? (
               <>
                 <Face f={rival.face} size={48} mood={allBeaten ? 'sad' : 'ok'} />
                 <span>
@@ -253,10 +261,10 @@ export default function App() {
           {canFoot && (
             <Seg
               label={sl ? 'Kako igraš' : 'How you play'}
-              value={home.foot ? 1 : 0}
-              options={[[0, sl ? 'S palico' : g === 'pool' ? 'With a cue' : 'With clubs'], [1, sl ? 'Z nogo' : 'With your foot']]}
+              value={g === 'pool' && home.tricks ? 2 : home.foot ? 1 : 0}
+              options={[[0, sl ? 'S palico' : g === 'pool' ? 'With a cue' : 'With clubs'], [1, sl ? 'Z nogo' : 'With your foot'], ...(g === 'pool' ? ([[2, sl ? 'Triki' : 'Tricks']] as [number, string][]) : [])]}
               onChange={(v) => {
-                const next = { ...home, foot: !!v };
+                const next = { ...home, foot: v === 2 ? home.foot : !!v, tricks: v === 2 };
                 setHome(next);
                 saveCfg('raka-home-v3', next);
               }}

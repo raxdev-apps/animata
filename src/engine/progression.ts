@@ -16,6 +16,8 @@ export interface ClubProfile {
   lostStreak?: number;
   /** premagani rivali: id -> število zmag */
   beaten?: Record<string, number>;
+  /** trik udarci: oznaka -> zvezdice (1 do 3) */
+  tricks?: Record<string, number>;
   /** partije dveh igralcev na eni napravi danes (dan, število) */
   localDay?: string;
   localN?: number;
@@ -205,6 +207,22 @@ class ClubProgress {
     const mrx = this.profile.localN <= 10 ? this.onResult?.(60, false) ?? 0 : 0;
     this.save();
     return { xp: 0, mrx, streak: this.profile.streak, levelUp: false, firstWin: false };
+  }
+
+  /** Trik udarec: nagrada je samo za prvo rešitev, zvezdice lahko igralec še izboljša. */
+  public recordTrick(id: string, stars: number): MatchReward {
+    const old = this.profile.tricks?.[id] || 0;
+    const before = this.getRankIndex();
+    const xp = old ? 0 : 30;
+    if (stars > old) this.profile.tricks = { ...(this.profile.tricks || {}), [id]: stars };
+    this.profile.xp += xp;
+    this.save();
+    const mrx = old ? 0 : this.onResult?.(60, this.getRankIndex() >= 5) ?? 0;
+    return { xp, mrx, streak: this.profile.streak, levelUp: this.getRankIndex() > before, firstWin: !old };
+  }
+
+  public trickStars(id: string): number {
+    return this.profile.tricks?.[id] || 0;
   }
 
   public hasBeaten(rival: string): boolean {

@@ -10,6 +10,11 @@ export interface PoolBall {
   y: number;
   vx: number;
   vy: number;
+  /** vrtenje naprej/nazaj, izraženo kot hitrost, s katero bi se krogla kotalila brez drsenja */
+  rx: number;
+  ry: number;
+  /** stransko vrtenje: plus je desno, gledano v smeri udarca */
+  s: number;
   in: boolean;
   sink: number;
   px: number;
@@ -22,12 +27,26 @@ export interface PoolPlayer {
   group: BallGroup;
 }
 
+/** Kam palica zadene belo: x levo/desno, y spodaj/zgoraj, vse od -1 do 1. */
+export interface Spin {
+  x: number;
+  y: number;
+}
+export const NO_SPIN: Spin = { x: 0, y: 0 };
+
+type Seg = [number, number, number, number];
 export interface PoolParams {
   br: number;
+  /** polmer, v katerem krogla pade */
   pr: number;
   fric: number;
+  slide: number;
   maxV: number;
+  /** odprtina: od vogala po robu in polovica srednje */
+  corner: number;
+  side: number;
   pockets: [number, number][];
+  rails: Seg[];
 }
 
 export interface ShotInfo {
@@ -42,36 +61,79 @@ export interface StepEvents {
   potted: number[];
 }
 
-export function getPoolParams(style: PoolStyle): PoolParams {
-  const foot = style === 'foot';
-  const br = foot ? 4.15 : 3.05;
-  const pr = foot ? 7.6 : 6.1;
+/** Robovi mize: šest ravnih odbojev in poševne čeljusti ob vsaki luknji. */
+function buildRails(c: number, m: number): Seg[] {
+  const L = TABLE_L;
+  const W = TABLE_W;
+  const out: Seg[] = [];
+  const cx = 0.6 * 7;
+  const cy = 0.8 * 7;
+  for (const [y, o] of [[0, -1], [W, 1]] as const) {
+    out.push([c, y, L / 2 - m, y], [L / 2 + m, y, L - c, y]);
+    out.push([c, y, c - cx, y + o * cy], [L - c, y, L - c + cx, y + o * cy]);
+    out.push([L / 2 - m, y, L / 2 - m + 1.6, y + o * 7], [L / 2 + m, y, L / 2 + m - 1.6, y + o * 7]);
+  }
+  for (const [x, o] of [[0, -1], [L, 1]] as const) {
+    out.push([x, c, x, W - c]);
+    out.push([x, c, x + o * cy, c - cx], [x, W - c, x + o * cy, W - c + cx]);
+  }
+  return out;
+}
+
+function makeParams(foot: boolean): PoolParams {
+  const corner = foot ? 12.8 : 9.6;
+  const side = foot ? 9.8 : 7.3;
+  const k = foot ? 1.2 : 0.7;
+  const d = foot ? 4.6 : 3.6;
   return {
-    br,
-    pr,
-    fric: foot ? 44 : 33,
-    maxV: foot ? 310 : 395,
+    br: foot ? 4.15 : 3.05,
+    pr: foot ? 7.5 : 5.7,
+    fric: foot ? 42 : 21,
+    slide: foot ? 240 : 105,
+    maxV: foot ? 500 : 740,
+    corner,
+    side,
     pockets: [
-      [1.2, 1.2],
-      [TABLE_L / 2, -1.6],
-      [TABLE_L - 1.2, 1.2],
-      [1.2, TABLE_W - 1.2],
-      [TABLE_L / 2, TABLE_W + 1.6],
-      [TABLE_L - 1.2, TABLE_W - 1.2],
+      [-k, -k],
+      [TABLE_L / 2, -d],
+      [TABLE_L + k, -k],
+      [-k, TABLE_W + k],
+      [TABLE_L / 2, TABLE_W + d],
+      [TABLE_L + k, TABLE_W + k],
     ],
+    rails: buildRails(corner, side),
   };
+}
+const PARAMS: Record<PoolStyle, PoolParams> = { cue: makeParams(false), foot: makeParams(true) };
+export const getPoolParams = (style: PoolStyle): PoolParams => PARAMS[style];
+
+export const makeBall = (n: number, x: number, y: number): PoolBall => ({ n, x, y, vx: 0, vy: 0, rx: 0, ry: 0, s: 0, in: false, sink: 0, px: 0, py: 0 });
+
+/** Udarec s palico: višje kot zadeneš, bolj se bela kotali naprej, nižje jo vrne nazaj. */
+/** Drsnik ni linearen: spodnja polovica je namenjena nežnim udarcem. */
+const POW = 1.5;
+export const speedOf = (power: number, params: PoolParams): number => Math.pow(Math.max(0.04, power), POW) * params.maxV;
+const powerFor = (v: number, params: PoolParams): number => Math.max(0.16, Math.min(0.95, Math.pow(v / params.maxV, 1 / POW)));
+
+export function strike(cb: PoolBall, angle: number, power: number, spin: Spin, params: PoolParams): void {
+  const v = speedOf(power, params);
+  cb.vx = Math.cos(angle) * v;
+  cb.vy = Math.sin(angle) * v;
+  cb.rx = cb.vx * spin.y * 1.25;
+  cb.ry = cb.vy * spin.y * 1.25;
+  cb.s = v * spin.x * 1.1;
 }
 
 export function typeOfBall(n: number): 'cue' | 'eight' | 'solid' | 'stripe' {
   if (n === 0) return 'cue';
-  if (n === 8) return 'eight';
+  if (n === 8 || n >= 20) return 'eight'; // 20 in več: črne ovire v trik udarcih
   return n < 8 ? 'solid' : 'stripe';
 }
 
 export function createRack(style: PoolStyle): PoolBall[] {
   const { br } = getPoolParams(style);
   const balls: PoolBall[] = [
-    { n: 0, x: TABLE_L * 0.25, y: TABLE_W / 2, vx: 0, vy: 0, in: false, sink: 0, px: 0, py: 0 },
+    makeBall(0, TABLE_L * 0.25, TABLE_W / 2),
   ];
 
   // Standard 8-ball triangle: 8 in center (index 4), solid & stripe on opposite back corners
@@ -103,17 +165,7 @@ export function createRack(style: PoolStyle): PoolBall[] {
     for (let col = 0; col <= row; col++) {
       const x = rx + row * sp * 0.866;
       const y = ry + (col - row / 2) * sp;
-      balls.push({
-        n: order[k++],
-        x,
-        y,
-        vx: 0,
-        vy: 0,
-        in: false,
-        sink: 0,
-        px: 0,
-        py: 0,
-      });
+      balls.push(makeBall(order[k++], x, y));
     }
   }
   return balls;
@@ -134,16 +186,11 @@ export function placeBallFree(balls: PoolBall[], b: PoolBall, br: number): void 
 }
 
 export function isAnyMoving(balls: PoolBall[]): boolean {
-  return balls.some((b) => !b.in && (Math.abs(b.vx) > 0.1 || Math.abs(b.vy) > 0.1));
+  return balls.some((b) => !b.in && (b.vx !== 0 || b.vy !== 0 || b.rx !== 0 || b.ry !== 0));
 }
 
-export function stepPoolPhysics(
-  balls: PoolBall[],
-  params: PoolParams,
-  dt: number,
-  shotInfo: ShotInfo | null
-): StepEvents {
-  const { br, pr, fric, pockets } = params;
+export function stepPoolPhysics(balls: PoolBall[], params: PoolParams, dt: number, shotInfo: ShotInfo | null): StepEvents {
+  const { br, pr, fric, slide, pockets, rails } = params;
   const ev: StepEvents = { clacks: [], cushions: [], potted: [] };
 
   const pocketBall = (b: PoolBall, px: number, py: number) => {
@@ -151,8 +198,7 @@ export function stepPoolPhysics(
     b.sink = 0;
     b.px = px;
     b.py = py;
-    b.vx = 0;
-    b.vy = 0;
+    b.vx = b.vy = b.rx = b.ry = b.s = 0;
     ev.potted.push(b.n);
     if (shotInfo) shotInfo.potted.push(b.n);
   };
@@ -162,80 +208,82 @@ export function stepPoolPhysics(
       if (b.sink < 1) b.sink = Math.min(1, b.sink + dt * 3.2);
       continue;
     }
-    const sp = Math.hypot(b.vx, b.vy);
-    if (sp > 0) {
-      const ns = Math.max(0, sp - fric * dt);
-      if (ns < 1.3) {
-        b.vx = 0;
-        b.vy = 0;
-      } else {
-        b.vx *= ns / sp;
-        b.vy *= ns / sp;
-      }
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-    }
+    if (b.vx === 0 && b.vy === 0 && b.rx === 0 && b.ry === 0) continue;
 
-    let near = false;
+    // drsenje po suknu: trenje počasi izenači vrtenje in gibanje
+    const ux = b.vx - b.rx;
+    const uy = b.vy - b.ry;
+    const u = Math.hypot(ux, uy);
+    if (u > 0.01) {
+      const dv = Math.min(slide * dt, (u * 2) / 7);
+      b.vx -= (ux / u) * dv;
+      b.vy -= (uy / u) * dv;
+      b.rx += (ux / u) * dv * 2.5;
+      b.ry += (uy / u) * dv * 2.5;
+    }
+    const sp = Math.hypot(b.vx, b.vy);
+    if (u < 3) {
+      const ns = sp - fric * dt;
+      if (ns < 1.3) {
+        b.vx = b.vy = b.rx = b.ry = b.s = 0;
+        continue;
+      }
+      b.vx *= ns / sp;
+      b.vy *= ns / sp;
+      b.rx = b.vx;
+      b.ry = b.vy;
+    }
+    if (b.s) b.s = Math.abs(b.s) < 1 ? 0 : b.s - Math.sign(b.s) * Math.min(Math.abs(b.s), 45 * dt);
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+
+    // luknje in odboji zanimajo samo krogle blizu roba
+    if (b.x > br + 1 && b.x < TABLE_L - br - 1 && b.y > br + 1 && b.y < TABLE_W - br - 1) continue;
     for (const [px, py] of pockets) {
-      const d = Math.hypot(b.x - px, b.y - py);
-      if (d < pr) {
+      if (Math.hypot(b.x - px, b.y - py) < pr) {
         pocketBall(b, px, py);
-        near = true;
         break;
       }
-      if (d < pr * 1.85) near = true;
     }
     if (b.in) continue;
-
-    if (!near) {
-      if (b.x < br) {
-        b.x = br;
-        if (b.vx < 0) {
-          ev.cushions.push(-b.vx);
-          b.vx = -b.vx * 0.78;
-          b.vy *= 0.95;
-        }
-      }
-      if (b.x > TABLE_L - br) {
-        b.x = TABLE_L - br;
-        if (b.vx > 0) {
-          ev.cushions.push(b.vx);
-          b.vx = -b.vx * 0.78;
-          b.vy *= 0.95;
-        }
-      }
-      if (b.y < br) {
-        b.y = br;
-        if (b.vy < 0) {
-          ev.cushions.push(-b.vy);
-          b.vy = -b.vy * 0.78;
-          b.vx *= 0.95;
-        }
-      }
-      if (b.y > TABLE_W - br) {
-        b.y = TABLE_W - br;
-        if (b.vy > 0) {
-          ev.cushions.push(b.vy);
-          b.vy = -b.vy * 0.78;
-          b.vx *= 0.95;
-        }
-      }
-    } else if (b.x < -pr || b.x > TABLE_L + pr || b.y < -pr || b.y > TABLE_W + pr) {
-      let best = pockets[0];
-      let bd = 1e9;
-      for (const p of pockets) {
-        const d = Math.hypot(b.x - p[0], b.y - p[1]);
-        if (d < bd) {
-          bd = d;
-          best = p;
-        }
-      }
-      pocketBall(b, best[0], best[1]);
+    for (const [x0, y0, x1, y1] of rails) {
+      const ex = x1 - x0;
+      const ey = y1 - y0;
+      const t = Math.max(0, Math.min(1, ((b.x - x0) * ex + (b.y - y0) * ey) / (ex * ex + ey * ey)));
+      const nx0 = b.x - x0 - ex * t;
+      const ny0 = b.y - y0 - ey * t;
+      const d = Math.hypot(nx0, ny0);
+      if (d >= br || d < 1e-6) continue;
+      const nx = nx0 / d;
+      const ny = ny0 / d;
+      b.x += nx * (br - d);
+      b.y += ny * (br - d);
+      const vn = b.vx * nx + b.vy * ny;
+      if (vn >= 0) continue;
+      ev.cushions.push(-vn);
+      const tx = -ny;
+      const ty = nx;
+      const vt = b.vx * tx + b.vy * ty;
+      const slip = vt + b.s;
+      const lim = 0.25 * -vn;
+      const dvt = Math.max(-lim, Math.min(lim, (-slip * 2) / 7));
+      const vn2 = -vn * 0.82;
+      const vt2 = vt + dvt;
+      b.vx = nx * vn2 + tx * vt2;
+      b.vy = ny * vn2 + ty * vt2;
+      b.s = (b.s + 2.5 * dvt) * 0.8;
+      const rt = b.rx * tx + b.ry * ty;
+      b.rx = nx * vn2 * 0.2 + tx * rt;
+      b.ry = ny * vn2 * 0.2 + ty * rt;
+    }
+    if (b.x < -9 || b.x > TABLE_L + 9 || b.y < -9 || b.y > TABLE_W + 9) {
+      const p = pockets.reduce((m, q) => (Math.hypot(b.x - q[0], b.y - q[1]) < Math.hypot(b.x - m[0], b.y - m[1]) ? q : m));
+      pocketBall(b, p[0], p[1]);
     }
   }
 
-  // Elastic ball-ball collisions
+  // trki krogel: hitrost se prenese po zvezni črti, vrtenje vsaka obdrži (zato bela sledi ali se vrne)
+  const min = br * 2;
   for (let i = 0; i < balls.length; i++) {
     const a = balls[i];
     if (a.in) continue;
@@ -245,34 +293,50 @@ export function stepPoolPhysics(
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const d2 = dx * dx + dy * dy;
-      const min = br * 2;
-      if (d2 < min * min && d2 > 0.0001) {
-        const d = Math.sqrt(d2);
-        const nx = dx / d;
-        const ny = dy / d;
-        const ov = (min - d) / 2;
-        a.x -= nx * ov;
-        a.y -= ny * ov;
-        b.x += nx * ov;
-        b.y += ny * ov;
-        const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-        if (rv > 0) {
-          const imp = (rv * 1.95) / 2;
-          a.vx -= imp * nx;
-          a.vy -= imp * ny;
-          b.vx += imp * nx;
-          b.vy += imp * ny;
-          ev.clacks.push(rv);
-          if (shotInfo && shotInfo.first == null) {
-            if (a.n === 0) shotInfo.first = b.n;
-            else if (b.n === 0) shotInfo.first = a.n;
-          }
-        }
+      if (d2 >= min * min || d2 < 0.0001) continue;
+      const d = Math.sqrt(d2);
+      const nx = dx / d;
+      const ny = dy / d;
+      const ov = (min - d) / 2;
+      a.x -= nx * ov;
+      a.y -= ny * ov;
+      b.x += nx * ov;
+      b.y += ny * ov;
+      const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      if (rv <= 0) continue;
+      const imp = (rv * 1.95) / 2;
+      a.vx -= imp * nx;
+      a.vy -= imp * ny;
+      b.vx += imp * nx;
+      b.vy += imp * ny;
+      ev.clacks.push(rv);
+      if (shotInfo && shotInfo.first == null) {
+        if (a.n === 0) shotInfo.first = b.n;
+        else if (b.n === 0) shotInfo.first = a.n;
       }
     }
   }
-
   return ev;
+}
+
+/** Pot bele po trku za prikaz med merjenjem: kratka, da ostane izziv. */
+export function previewCue(balls: PoolBall[], angle: number, power: number, spin: Spin, params: PoolParams, maxLen: number): [number, number][] {
+  const sim = balls.map((b) => ({ ...b }));
+  strike(sim[0], angle, power, spin, params);
+  const info: ShotInfo = { first: null, potted: [], power };
+  const path: [number, number][] = [];
+  let len = 0;
+  for (let i = 0; i < 1200 && len < maxLen; i++) {
+    stepPoolPhysics(sim, params, 1 / 240, info);
+    const c = sim[0];
+    if (c.in) break;
+    if (info.first == null) continue;
+    const l = path[path.length - 1];
+    if (l) len += Math.hypot(c.x - l[0], c.y - l[1]);
+    path.push([c.x, c.y]);
+    if (c.vx === 0 && c.vy === 0 && c.rx === 0) break;
+  }
+  return path;
 }
 
 export interface SettleResult {
@@ -375,6 +439,7 @@ export function settlePoolShot(
     const cb = balls[0];
     cb.in = false;
     cb.sink = 0;
+    cb.vx = cb.vy = cb.rx = cb.ry = cb.s = 0;
     cb.x = TABLE_L * 0.25;
     cb.y = TABLE_W / 2;
     placeBallFree(balls, cb, br);
@@ -452,10 +517,11 @@ function segClear(
 /** Korak fizike je na vseh napravah enak, zato ima isti udarec povsod isti izid. */
 export const POOL_STEP = 1 / 360;
 
-interface AiShot {
+export interface AiShot {
   score: number;
   angle: number;
   pw: number;
+  spin?: Spin;
 }
 
 function aiCandidates(balls: PoolBall[], group: BallGroup, params: PoolParams, cx: number, cy: number): AiShot[] {
@@ -485,7 +551,9 @@ function aiCandidates(balls: PoolBall[], group: BallGroup, params: PoolParams, c
       if (!segClear(balls, cx, cy, gx, gy, [cb, t], br * 1.95)) continue;
       if (!segClear(balls, t.x, t.y, tx, ty, [t, cb], br * 1.95)) continue;
       const score = Math.cos(cut) * 3 - ad / TABLE_L - (ud / TABLE_L) * 1.2;
-      const pw = Math.max(0.24, Math.min(0.92, 0.24 + (ad + ud * 1.6) / (TABLE_L * 1.4) / Math.max(0.35, Math.cos(cut))));
+      const vo = Math.sqrt(2 * params.fric * ud) * 1.4 + 28;
+      const vc = Math.sqrt((vo / Math.max(0.35, Math.cos(cut))) ** 2 + 2 * params.fric * ad) * 1.12;
+      const pw = powerFor(vc, params);
       out.push({ score, angle: Math.atan2(ay, ax), pw });
     }
   }
@@ -517,11 +585,12 @@ export function planAiShot(
   if (!base.length) return { score: -10, angle: 0, pw: 0.6 };
   if (isBreak) return { ...base[0], angle: Math.atan2(TABLE_W / 2 - cb.y, TABLE_L * 0.72 - cb.x), pw: 0.92 };
   const tries: AiShot[] = [];
+  const last = !!group && remainingInGroup(balls, group) === 0;
   for (const c of base.slice(0, depth)) {
     tries.push(c);
-    // pri 8-ki poskusi več moči, da bela ne pade za njo
-    if (depth > 3 && group && remainingInGroup(balls, group) === 0) for (const k of [0.55, 0.7, 0.85, 1.25]) tries.push({ ...c, pw: Math.max(0.16, Math.min(0.95, c.pw * k)) });
-    else if (depth > 4) tries.push({ ...c, pw: Math.max(0.2, c.pw * 0.78) });
+    if (depth > 3 || last) for (const k of [0.85, 1.22]) tries.push({ ...c, pw: Math.max(0.14, Math.min(0.95, c.pw * k)) });
+    // mojster belo ustavi ali vrne, da ne pade za kroglo in da ima naslednji lep udarec
+    if (depth > 4) for (const y of [-0.45, 0.35]) tries.push({ ...c, spin: { x: 0, y } });
   }
   if (base[0].score < -5 && depth > 3) for (const d of [-0.05, -0.02, 0.02, 0.05]) tries.push({ ...base[0], angle: base[0].angle + d });
   let best = tries[0];
@@ -535,11 +604,10 @@ export function planAiShot(
       const sim = balls.map((b) => ({ ...b }));
       const ps = players.map((x) => ({ ...x }));
       const info: ShotInfo = { first: null, potted: [], power: c.pw };
-      sim[0].vx = Math.cos(c.angle + off) * c.pw * params.maxV;
-      sim[0].vy = Math.sin(c.angle + off) * c.pw * params.maxV;
+      strike(sim[0], c.angle + off, c.pw, c.spin ?? NO_SPIN, params);
       let n = 0;
-      do stepPoolPhysics(sim, params, 1 / 180, info);
-      while (isAnyMoving(sim) && ++n < 2600);
+      do stepPoolPhysics(sim, params, 1 / 240, info);
+      while (isAnyMoving(sim) && ++n < 3400);
       const r = settlePoolShot(sim, ps, turn, false, info, params.br);
       const w = off ? 0.5 : 1;
       if (r.winner === turn) v += 100 * w;
@@ -569,4 +637,41 @@ export function aimAtNearestTarget(balls: PoolBall[], group: BallGroup): number 
   if (!targets.length) return 0;
   targets.sort((a, b) => Math.hypot(a.x - cb.x, a.y - cb.y) - Math.hypot(b.x - cb.x, b.y - cb.y));
   return Math.atan2(targets[0].y - cb.y, targets[0].x - cb.x);
+}
+
+/** Luknja, v katero bi šla zadeta krogla, če jo igralec zdaj udari. */
+export function pocketInLine(balls: PoolBall[], target: PoolBall, nx: number, ny: number, params: PoolParams): number {
+  let best = -1;
+  let bd = 1e9;
+  params.pockets.forEach(([px, py], i) => {
+    const tx = Math.max(2, Math.min(TABLE_L - 2, px));
+    const ty = Math.max(2, Math.min(TABLE_W - 2, py));
+    const dx = tx - target.x;
+    const dy = ty - target.y;
+    const along = dx * nx + dy * ny;
+    if (along <= 0 || along > bd) return;
+    const side = i % 3 === 1;
+    // srednja luknja sprejme samo dovolj raven udarec
+    if (side && Math.abs(ny) < 0.5) return;
+    if (Math.abs(dx * ny - dy * nx) > params.br * (side ? 0.85 : 1.05)) return;
+    if (!segClear(balls, target.x, target.y, tx, ty, [target, balls[0]], params.br * 1.95)) return;
+    bd = along;
+    best = i;
+  });
+  return best;
+}
+
+/** Ko igralec spusti prst tik ob pravi smeri, jo rahlo poravnamo. */
+export function snapAim(balls: PoolBall[], group: BallGroup, params: PoolParams, aim: number): number {
+  let best = aim;
+  let bd = 0.0105;
+  for (const c of aiCandidates(balls, group, params, balls[0].x, balls[0].y)) {
+    if (c.score < -5) continue;
+    const d = Math.abs(Math.atan2(Math.sin(c.angle - aim), Math.cos(c.angle - aim)));
+    if (d < bd) {
+      bd = d;
+      best = c.angle;
+    }
+  }
+  return best;
 }
