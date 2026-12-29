@@ -39,7 +39,9 @@ export const RIVALS: Record<Exclude<GameId, 'golf'>, Rival[]> = {
   chess: [
     { id: 'chess1', sl: 'Kmet Karel', en: 'Pawn Paul', slS: 'Karel', enS: 'Paul', slA: 'Karla', slT: 'Rad menja figure.', enT: 'Loves to trade pieces.', face: { bg: '#a9c46c', skin: '#f2c39d', hair: '#7a5a34', style: 'short', extra: 'cap' } },
     { id: 'chess2', sl: 'Skaja Skakačica', en: 'Skye Knight', slS: 'Skaja', enS: 'Skye', slA: 'Skajo', slT: 'Napade, ko tega ne pričakuješ.', enT: 'Attacks when you least expect it.', face: { bg: '#f29bb7', skin: '#c98a62', hair: '#2b1d1a', style: 'bun', extra: 'bow' } },
+    { id: 'chess4', sl: 'Lovka Lucija', en: 'Bishop Belle', slS: 'Lucija', enS: 'Belle', slA: 'Lucijo', slT: 'Vidi vsako diagonalo.', enT: 'Sees every diagonal.', face: { bg: '#8fb7e6', skin: '#f3cba6', hair: '#c9571e', style: 'long', extra: 'glasses' } },
     { id: 'chess3', sl: 'Velemojster Granit', en: 'Grandmaster Granite', slS: 'Granit', enS: 'Granite', slA: 'Granita', slT: 'Trd kot kamen.', enT: 'Hard as stone.', face: { bg: '#9aa3b5', skin: '#e8bd98', hair: '#c9c6c2', style: 'bald', extra: 'glasses' } },
+    { id: 'chess5', sl: 'Kralj Leo', en: 'King Leo', slS: 'Leo', enS: 'Leo', slA: 'Lea', slT: 'Na tej plošči še ni izgubil krone.', enT: 'Has never lost his crown on this board.', face: { bg: '#5b3aa0', skin: '#f3b75a', hair: '#b8621b', style: 'mane', extra: 'crown' } },
   ],
 };
 

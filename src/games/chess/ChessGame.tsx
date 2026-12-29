@@ -1,24 +1,78 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Undo2, Video } from 'lucide-react';
+import { ArrowLeftRight, Eye, Lightbulb, MoveUpRight, Shield, Snowflake, Undo2 } from 'lucide-react';
 import { Lang } from '../../engine/i18n';
 import { Progress } from '../../engine/progression';
-import { RIVALS, rivalShort } from '../../engine/rivals';
+import { FaceSpec, RIVALS, rivalShort } from '../../engine/rivals';
 import { Snd } from '../../engine/sound';
-import { buzz, EndInfo, EndSheet, Field, firstUnbeaten, MatchSheet, RivalPick, Round, Seg, Sheet, Side, TopBar, useHint } from '../../ui/ui';
-import {
-  aiChooseMove,
-  applyMove,
-  ChessMove,
-  ChessState,
-  GLYPH,
-  inCheck,
-  initialChess,
-  insufficientMaterial,
-  isW,
-  legalMoves,
-  posKey,
-} from './chessEngine';
+import { Big, buzz, EndInfo, EndSheet, Field, firstUnbeaten, loadCfg, MatchSheet, RivalPick, Round, saveCfg, Seg, Sheet, Side, tap, TopBar, useHint } from '../../ui/ui';
+import { YOU } from '../../ui/Face';
+import { Level, RATING, uciStr } from './brain';
+import { applyMove, attacked, ChessMove, ChessState, GLYPH, inCheck, initialChess, insufficientMaterial, isW, kingSq, legalMoves, posKey } from './chessEngine';
 import { ChessCamPreset, ChessScene3D } from './ChessScene3D';
+import { chessTalk } from './chessTalk';
+import { CHESS_DEF, CHESS_KEY, CHESS_SAVE, ChessConfig, KIND_NAME, KIND_SAY } from './config';
+import { engine } from './engineClient';
+import { Card, CARD_TEXT, CARDS, canSwap, doSwap, enchant, leaps, MagicTurn } from './magic';
+import { Review } from './Review';
+
+type Col = 'w' | 'b';
+interface Snap {
+  s: ChessState;
+  last: ChessMove | null;
+  w: number;
+  b: number;
+  cards: Record<Col, Card[]>;
+  clk: Record<Col, number>;
+}
+interface Game {
+  s: ChessState;
+  last: ChessMove | null;
+  caps: Record<Col, string[]>;
+  cards: Record<Col, Card[]>;
+  clk: Record<Col, number>;
+  hist: Snap[];
+  uci: string[];
+  hints: number;
+  /** namig ali vrnjena poteza: partija ne šteje za rejting */
+  helped: boolean;
+  /** vaja iz analize: brez nagrade */
+  practice: boolean;
+}
+const NO = { ice: -1, shield: -1, leap: false, a: -1 };
+const ICON: Record<Card, React.ReactNode> = { ice: <Snowflake size={22} />, shield: <Shield size={22} />, leap: <MoveUpRight size={22} />, swap: <ArrowLeftRight size={22} /> };
+const WORTH: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+const BLACK: FaceSpec = { ...YOU, bg: '#7fb0e8', hair: '#c9571e', style: 'curly' };
+const VIEW_KEY = 'raka-chess-view';
+
+const fresh = (c: ChessConfig, s = initialChess()): Game => ({
+  s,
+  last: null,
+  caps: { w: [], b: [] },
+  cards: c.kind === 'magic' ? { w: [...CARDS], b: [...CARDS] } : { w: [], b: [] },
+  clk: { w: c.mins * 60000, b: c.mins * 60000 },
+  hist: [],
+  uci: [],
+  hints: 3,
+  helped: false,
+  practice: false,
+});
+
+/** Moje figure, ki jih nasprotnik lahko vzame poceni. */
+function inDanger(s: ChessState, me: Col): number[] {
+  const w = me === 'w';
+  const foe = legalMoves({ ...s, t: w ? 'b' : 'w', ep: -1, fz: undefined, sh: undefined });
+  const out = new Set<number>();
+  for (const m of foe) {
+    if (!m.cap || m.ep || m.cap.toLowerCase() === 'k') continue;
+    if (WORTH[m.p.toLowerCase()] < WORTH[m.cap.toLowerCase()] || !attacked(s.b, m.t, w)) out.add(m.t);
+  }
+  return [...out];
+}
+const time = (ms: number): string => {
+  const t = Math.max(0, ms);
+  const s = Math.ceil(t / 1000);
+  return t < 10000 ? (t / 1000).toFixed(1).replace('.', ',') : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 
 interface Props {
   lang: Lang;
@@ -26,347 +80,565 @@ interface Props {
   onHome: () => void;
 }
 
-interface ChessConfig {
-  mode: 'ai' | 'pvp';
-  lvl: 1 | 2 | 3;
-  side: 'w' | 'b';
-}
-
-interface HistEntry {
-  state: ChessState;
-  lastMove: ChessMove | null;
-  capsW: number;
-  capsB: number;
-}
-
 export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) => {
   const sl = lang === 'sl';
-  const mountRef = useRef<HTMLDivElement>(null);
-  const sceneRef = useRef<ChessScene3D | null>(null);
+  const L = (a: string, b: string) => (sl ? a : b);
+  const mount = useRef<HTMLDivElement>(null);
+  const scene = useRef<ChessScene3D | null>(null);
 
-  const [cfg, setCfg] = useState<ChessConfig>(() => {
-    try {
-      return { side: 'w', ...JSON.parse(localStorage.getItem('raka-chess-v2') || '{}'), mode: friends ? 'pvp' : 'ai', lvl: (firstUnbeaten(RIVALS.chess) + 1) as 1 | 2 | 3 };
-    } catch {
-      return { mode: 'ai', lvl: 1, side: 'w' };
-    }
-  });
-  const cfgRef = useRef(cfg);
-  cfgRef.current = cfg;
+  const [cfg, setCfg] = useState<ChessConfig>(() => ({ ...loadCfg(CHESS_KEY, CHESS_DEF), lvl: (firstUnbeaten(RIVALS.chess) + 1) as Level, vs: friends ? 'friends' : 'ai' }));
+  const c = useRef(cfg);
+  c.current = cfg;
+  const g = useRef<Game>(fresh(cfg));
+  const sel = useRef(-1);
+  const selMoves = useRef<ChessMove[]>([]);
+  const busy = useRef(false);
+  const over = useRef(false);
+  const token = useRef(0);
+  const act = useRef<Card | null>(null);
+  const pend = useRef({ ...NO });
+  const [, draw] = useState(0);
+  const render = () => draw((n) => n + 1);
 
-  const stateRef = useRef<ChessState>(initialChess());
-  const histRef = useRef<HistEntry[]>([]);
-  const repsRef = useRef<Record<string, number>>({});
-  const selRef = useRef<number>(-1);
-  const selMovesRef = useRef<ChessMove[]>([]);
-  const lastMoveRef = useRef<ChessMove | null>(null);
-  const capsWRef = useRef<string[]>([]);
-  const capsBRef = useRef<string[]>([]);
-  const busyRef = useRef<boolean>(false);
-  const overRef = useRef<boolean>(false);
-  const aiTimerRef = useRef<number>(0);
-
-  const [showSetup, setShowSetup] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const menuRef = useRef(menu);
+  menuRef.current = menu;
   const [draft, setDraft] = useState(cfg);
-  const [hint, hintDone] = useHint('chess');
-  const [promoChoices, setPromoChoices] = useState<ChessMove[] | null>(null);
+  const [hint, hintDone] = useHint('chess-2');
+  const [promo, setPromo] = useState<ChessMove[] | null>(null);
   const [end, setEnd] = useState<EndInfo | null>(null);
-  const [turn, setTurn] = useState<'w' | 'b'>('w');
+  const [review, setReview] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const [capsW, setCapsW] = useState<string[]>([]);
-  const [capsB, setCapsB] = useState<string[]>([]);
-  const [canUndo, setCanUndo] = useState(false);
-  const [checkBanner, setCheckBanner] = useState(false);
-  const [camPreset, setCamPreset] = useState<ChessCamPreset>('classic');
+  const [shout, setShout] = useState<{ t: string; sub?: string; tone: string; k: number } | null>(null);
+  const [say, setSay] = useState('');
+  const [view, setView] = useState<ChessCamPreset>(() => loadCfg(VIEW_KEY, { v: 'classic' as ChessCamPreset }).v);
 
-  const updateHud = (busy = false) => {
-    setTurn(stateRef.current.t);
-    setThinking(busy);
-    setCapsW([...capsWRef.current]);
-    setCapsB([...capsBRef.current]);
-    setCanUndo(histRef.current.length > 0 && !busyRef.current && !overRef.current);
+  const flash = (t: string, tone = 'gold', sub?: string, ms = 1200) => {
+    const k = Date.now();
+    setShout({ t, tone, sub, k });
+    window.setTimeout(() => setShout((x) => (x?.k === k ? null : x)), ms);
+  };
+  const speak = (mood: 'take' | 'lose' | 'check') => {
+    if (c.current.vs !== 'ai' || Math.random() > 0.7) return;
+    const t = chessTalk(c.current.lvl, mood, sl);
+    setSay(t);
+    window.setTimeout(() => setSay((x) => (x === t ? '' : x)), 2500);
   };
 
-  const syncVisuals = () => {
-    const flip = cfgRef.current.mode === 'ai' && cfgRef.current.side === 'b';
-    sceneRef.current?.syncBoard(stateRef.current, selRef.current, selMovesRef.current, lastMoveRef.current, flip);
+  const human = (t: Col) => c.current.vs === 'friends' || t === c.current.side;
+  const flip = () => c.current.vs === 'ai' && c.current.side === 'b';
+
+  /** poteze izbrane figure, s kartami vred */
+  const options = (): ChessMove[] => [...legalMoves(g.current.s), ...(pend.current.leap ? leaps(g.current.s) : [])];
+
+  const marks = () => {
+    const { s, last } = g.current;
+    const p = pend.current;
+    const danger = c.current.help && c.current.vs === 'ai' && c.current.kind !== 'clock' && !over.current ? inDanger(s, c.current.side) : [];
+    let pick: number[] = [];
+    if (act.current && human(s.t)) {
+      const w = s.t === 'w';
+      const own = (x: number) => s.b[x] !== '.' && isW(s.b[x]) === w && s.b[x].toLowerCase() !== 'k';
+      const all = Array.from({ length: 64 }, (_, i) => i);
+      if (act.current === 'ice' && p.ice < 0) pick = all.filter((x) => s.b[x] !== '.' && isW(s.b[x]) !== w && s.b[x].toLowerCase() !== 'k');
+      if (act.current === 'shield' && p.shield < 0) pick = all.filter(own);
+      if (act.current === 'leap' && sel.current < 0) pick = [...new Set(leaps(s).map((m) => m.f))];
+      if (act.current === 'swap') pick = p.a < 0 ? all.filter((x) => own(x) && all.some((y) => canSwap(s, x, y))) : all.filter((y) => canSwap(s, p.a, y));
+    }
+    scene.current?.updateMarkers(s, act.current === 'swap' ? p.a : sel.current, selMoves.current, last, danger, pick);
+    scene.current?.setMagic([s.fz ?? -1, p.ice].filter((x) => x >= 0), [s.sh ?? -1, p.shield].filter((x) => x >= 0));
+  };
+  const sync = () => {
+    scene.current?.syncBoard(g.current.s, sel.current, selMoves.current, g.current.last, flip());
+    marks();
+  };
+  const clearSel = () => {
+    sel.current = -1;
+    selMoves.current = [];
+  };
+  const store = () => {
+    try {
+      if (over.current || g.current.practice || !g.current.hist.length) localStorage.removeItem(CHESS_SAVE);
+      else localStorage.setItem(CHESS_SAVE, JSON.stringify({ cfg: c.current, g: g.current }));
+    } catch {
+      // brez shrambe se partija pač ne nadaljuje
+    }
   };
 
-  const triggerAi = () => {
-    const c = cfgRef.current;
-    if (overRef.current || c.mode !== 'ai' || stateRef.current.t === c.side) return;
-    busyRef.current = true;
-    updateHud(true);
-    clearTimeout(aiTimerRef.current);
-    aiTimerRef.current = window.setTimeout(() => {
-      const m = aiChooseMove(stateRef.current, c.lvl);
-      if (m && !overRef.current) {
-        executeMove(m);
-      } else {
-        busyRef.current = false;
-        updateHud(false);
-      }
-    }, 320);
+  const push = (uci: string) => {
+    const x = g.current;
+    x.hist.push({ s: x.s, last: x.last, w: x.caps.w.length, b: x.caps.b.length, cards: { w: [...x.cards.w], b: [...x.cards.b] }, clk: { ...x.clk } });
+    x.uci.push(uci);
+  };
+  const spendCard = (by: Col, card: Card) => {
+    g.current.cards[by] = g.current.cards[by].filter((x) => x !== card);
   };
 
-  const executeMove = (move: ChessMove) => {
-    busyRef.current = true;
-    histRef.current.push({
-      state: stateRef.current,
-      lastMove: lastMoveRef.current,
-      capsW: capsWRef.current.length,
-      capsB: capsBRef.current.length,
+  const play = (m: ChessMove, fx: { card?: Card; ice?: number; shield?: number } = {}) => {
+    const x = g.current;
+    const by = x.s.t;
+    const my = token.current;
+    busy.current = true;
+    clearSel();
+    scene.current?.setArrows([]);
+    scene.current?.updateMarkers(x.s, -1, [], x.last);
+    render();
+    scene.current!.pace = c.current.kind === 'clock' ? 0.45 : 1;
+    scene.current?.animateMove(x.s, m, (mv) => {
+      if (my !== token.current) return;
+      push(uciStr({ f: mv.f, t: mv.t, promo: mv.promo }));
+      if (mv.cap) x.caps[by].push(mv.cap);
+      if (fx.card) spendCard(by, fx.card);
+      const sh = fx.shield === mv.f ? mv.t : fx.shield;
+      x.s = enchant(applyMove(x.s, mv), fx.ice ?? -1, sh ?? -1);
+      x.last = mv;
+      if (c.current.kind === 'clock') x.clk[by] += 2000;
+      if (mv.cap && WORTH[mv.cap.toLowerCase()] >= 3) speak(human(by) ? 'lose' : 'take');
+      after();
     });
-    selRef.current = -1;
-    selMovesRef.current = [];
-    sceneRef.current?.updateMarkers(stateRef.current, -1, [], lastMoveRef.current);
-
-    sceneRef.current?.animateMove(stateRef.current, move, (m) => {
-      if (m.cap) {
-        if (isW(m.p)) capsWRef.current.push(m.cap);
-        else capsBRef.current.push(m.cap);
-      }
-      stateRef.current = applyMove(stateRef.current, m);
-      lastMoveRef.current = m;
-      const k = posKey(stateRef.current);
-      repsRef.current[k] = (repsRef.current[k] || 0) + 1;
-      busyRef.current = false;
-      syncVisuals();
-      afterMove();
-    });
   };
 
-  /** Konec partije. Remi ne prekine niza zmag, igra na eni napravi ne šteje kot zmaga. */
-  const finish = (winner: 'w' | 'b' | null, text: string) => {
-    overRef.current = true;
-    const c = cfgRef.current;
-    const vsAi = c.mode === 'ai';
-    const rv = RIVALS.chess[c.lvl - 1];
-    const outcome = !winner ? 'draw' : winner === c.side ? 'win' : 'loss';
-    const reward = vsAi ? Progress.recordResult('chess', outcome, { rival: rv.id }) : Progress.recordLocal();
-    if (winner) Snd.gong();
-    buzz(outcome === 'win' ? [30, 50, 30, 50, 90] : 60);
-    window.setTimeout(() => {
-      if (!overRef.current) return;
-      if (vsAi && outcome === 'win') Snd.fanfare();
-      setEnd({
-        outcome: vsAi ? outcome : 'local',
-        title: !winner ? (sl ? 'Remi' : 'Draw') : vsAi ? (outcome === 'win' ? (sl ? 'Šah mat!' : 'Checkmate!') : sl ? `${rv.slS} zmaga` : `${rv.enS} wins`) : winner === 'w' ? (sl ? 'Beli zmaga' : 'White wins') : sl ? 'Črni zmaga' : 'Black wins',
-        text,
-        reward,
-      });
-    }, 900);
+  const swap = (a: number, b: number) => {
+    const x = g.current;
+    push('swap');
+    spendCard(x.s.t, 'swap');
+    x.s = doSwap(x.s, a, b);
+    x.last = { f: a, t: b, p: x.s.b[b] };
+    Snd.fanfare();
+    after();
   };
 
-  const afterMove = () => {
-    const s = stateRef.current;
-    const c = cfgRef.current;
-    const lm = legalMoves(s);
+  const after = () => {
+    act.current = null;
+    pend.current = { ...NO };
+    busy.current = false;
+    clearSel();
+    sync();
+    const { s, hist } = g.current;
     const chk = inCheck(s);
-
-    if (!lm.length) {
-      if (chk) finish(s.t === 'w' ? 'b' : 'w', sl ? 'Kralj nima več kam.' : 'The king has nowhere to go.');
-      else finish(null, sl ? 'Pat: na potezi, a brez dovoljene poteze.' : 'Stalemate: no legal move left.');
-    } else if (s.hm >= 100) {
-      finish(null, sl ? 'Petdeset potez brez jemanja.' : 'Fifty moves without a capture.');
-    } else if (insufficientMaterial(s.b)) {
-      finish(null, sl ? 'Za mat je ostalo premalo figur.' : 'Too few pieces left for a mate.');
-    } else if ((repsRef.current[posKey(s)] || 0) >= 3) {
-      finish(null, sl ? 'Isti položaj se je ponovil trikrat.' : 'The same position came up three times.');
-    } else if (chk) {
+    const none = !legalMoves(s).length;
+    const same = hist.filter((h) => posKey(h.s) === posKey(s)).length;
+    if (none && chk) {
+      scene.current?.toppleKing(kingSq(s.b, s.t === 'w'));
+      finish(s.t === 'w' ? 'b' : 'w', L('Kralj nima več kam.', 'The king has nowhere to go.'));
+    } else if (none) finish(null, L('Pat: na potezi, a brez dovoljene poteze.', 'Stalemate: no legal move left.'));
+    else if (s.hm >= 100) finish(null, L('Petdeset potez brez jemanja.', 'Fifty moves without a capture.'));
+    else if (insufficientMaterial(s.b)) finish(null, L('Za mat je ostalo premalo figur.', 'Too few pieces left for a mate.'));
+    else if (same >= 2) finish(null, L('Isti položaj se je ponovil trikrat.', 'The same position came up three times.'));
+    else if (chk) {
       Snd.chessCheck();
       buzz([20, 40, 20]);
-      setCheckBanner(true);
-      setTimeout(() => setCheckBanner(false), 1100);
+      flash(L('Šah!', 'Check!'));
+      if (human(s.t)) speak('check');
     }
-
-    updateHud(false);
-    if (!overRef.current && c.mode === 'ai' && s.t !== c.side) {
-      triggerAi();
-    }
+    store();
+    render();
+    if (!over.current && !human(s.t)) void rivalTurn();
   };
 
-  const handleSquareClick = (sq: number) => {
+  const rivalTurn = async () => {
+    const my = token.current;
+    const { s, hist, uci, cards } = g.current;
+    busy.current = true;
+    setThinking(true);
+    render();
+    const t0 = performance.now();
+    const q = { s, past: hist.map((h) => h.s), moves: g.current.practice ? null : uci, level: c.current.lvl };
+    let r: MagicTurn | null;
+    if (c.current.kind === 'magic') r = await engine.magic(q, cards[s.t]);
+    else {
+      const l = await engine.move(q);
+      r = l && { move: l };
+    }
+    const wait = (c.current.kind === 'clock' ? 350 : 520) - (performance.now() - t0);
+    if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
+    while (menuRef.current && my === token.current) await new Promise((ok) => setTimeout(ok, 200));
+    if (my !== token.current || over.current) return;
+    setThinking(false);
+    if (!r) {
+      busy.current = false;
+      return;
+    }
+    if (r.card) {
+      flash(`${CARD_TEXT[r.card][lang]}!`, 'green', L(`Karto igra ${rivalShort(RIVALS.chess[c.current.lvl - 1], lang)}`, `${rivalShort(RIVALS.chess[c.current.lvl - 1], lang)} plays a card`), 1700);
+      Snd.focusIn();
+      await new Promise((ok) => setTimeout(ok, 900));
+      if (my !== token.current) return;
+    }
+    if (r.swap) return swap(...r.swap);
+    const u = r.move!;
+    const m = [...legalMoves(s), ...(r.card === 'leap' ? leaps(s) : [])].find((x) => x.f === u.f && x.t === u.t && (x.promo || '').toLowerCase() === (u.promo || '').toLowerCase());
+    if (m) play(m, { card: r.card, ice: r.card === 'ice' ? r.at : -1, shield: r.card === 'shield' ? r.at : -1 });
+  };
+
+  const finish = (winner: Col | null, text: string) => {
+    if (over.current) return;
+    over.current = true;
+    const k = c.current;
+    const x = g.current;
+    const ai = k.vs === 'ai';
+    const rv = RIVALS.chess[k.lvl - 1];
+    const outcome = !winner ? 'draw' : winner === k.side ? 'win' : 'loss';
+    const none = { xp: 0, mrx: 0, streak: 0, levelUp: false, firstWin: false };
+    // predaja ali izguba na čas v prvih potezah ni partija
+    const real = x.hist.length >= 6;
+    const reward = x.practice || !real ? none : ai ? Progress.recordResult('chess', outcome, { rival: rv.id }) : Progress.recordLocal();
+    const rated = ai && real && !x.practice && !x.helped && k.kind !== 'magic';
+    const elo = rated ? Progress.rateChess(RATING[k.lvl], outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0) : null;
+    if (winner) Snd.gong();
+    buzz(outcome === 'win' ? [30, 50, 30, 50, 90] : 60);
+    store();
+    const my = token.current;
+    window.setTimeout(() => {
+      if (my !== token.current) return;
+      if (ai && outcome === 'win') {
+        Snd.fanfare();
+        Snd.cheer(true);
+      }
+      const mine = Math.ceil(x.hist.length / 2);
+      const stats: EndInfo['stats'] = [[L('potez', 'moves'), mine]];
+      if (elo) stats.push([L('rejting', 'rating'), elo.now], [L('sprememba', 'change'), `${elo.diff >= 0 ? '+' : '−'}${Math.abs(elo.diff)}`]);
+      setEnd({
+        outcome: ai ? outcome : 'local',
+        title: !winner ? L('Remi', 'Draw') : ai ? (outcome === 'win' ? L('Zmaga!', 'You win!') : L(`${rv.slS} zmaga`, `${rv.enS} wins`)) : winner === 'w' ? L('Beli zmaga', 'White wins') : L('Črni zmaga', 'Black wins'),
+        text,
+        reward,
+        stats: ai ? stats : undefined,
+      });
+    }, 1500);
+  };
+
+  const click = (sq: number) => {
     Snd.init();
     hintDone();
-    if (showSetup || overRef.current || busyRef.current || promoChoices) return;
-    const c = cfgRef.current;
-    const s = stateRef.current;
-    if (c.mode === 'ai' && s.t !== c.side) return;
+    const x = g.current;
+    const { s } = x;
+    if (menuRef.current || over.current || busy.current || promo || !human(s.t)) return;
+    const w = s.t === 'w';
+    const own = s.b[sq] !== '.' && isW(s.b[sq]) === w;
+    const p = pend.current;
+    const king = s.b[sq].toLowerCase() === 'k';
 
-    if (selRef.current >= 0) {
-      const cands = selMovesRef.current.filter((m) => m.t === sq);
-      if (cands.length) {
-        if (cands[0].promo) {
-          setPromoChoices(cands);
-          return;
-        }
-        executeMove(cands[0]);
-        return;
+    if (act.current === 'ice' && p.ice < 0) {
+      if (s.b[sq] !== '.' && !own && !king) {
+        p.ice = sq;
+        Snd.focusIn();
+        buzz(14);
+      }
+      marks();
+      return render();
+    }
+    if (act.current === 'shield' && p.shield < 0) {
+      if (own && !king) {
+        p.shield = sq;
+        Snd.focusIn();
+        buzz(14);
+      }
+      marks();
+      return render();
+    }
+    if (act.current === 'swap') {
+      if (p.a >= 0 && canSwap(s, p.a, sq)) {
+        buzz([14, 40, 14]);
+        return swap(p.a, sq);
+      }
+      p.a = own && !king && p.a !== sq ? sq : -1;
+      Snd.select();
+      marks();
+      return render();
+    }
+
+    if (sel.current >= 0) {
+      const to = selMoves.current.filter((m) => m.t === sq);
+      if (to.length) {
+        if (to[0].promo) return setPromo(to);
+        buzz(8);
+        return play(to[0], fxOf(to[0]));
       }
     }
-
-    const p = s.b[sq];
-    if (p !== '.' && isW(p) === (s.t === 'w')) {
-      selRef.current = sq;
-      selMovesRef.current = legalMoves(s).filter((m) => m.f === sq);
+    if (own) {
+      sel.current = sq;
+      selMoves.current = options().filter((m) => m.f === sq);
       Snd.select();
-    } else {
-      selRef.current = -1;
-      selMovesRef.current = [];
-    }
-    sceneRef.current?.updateMarkers(s, selRef.current, selMovesRef.current, lastMoveRef.current);
+      if (sq === s.fz) flash(L('Zaledenela', 'Frozen'), 'green', L('To potezo se ne more premakniti', 'It cannot move this turn'));
+    } else clearSel();
+    marks();
+  };
+  /** karta se porabi šele s potezo; skok samo, če je bila poteza res skok */
+  const fxOf = (m: ChessMove) => {
+    const p = pend.current;
+    const jump = p.leap && !legalMoves(g.current.s).some((x) => x.f === m.f && x.t === m.t);
+    return { card: jump ? ('leap' as Card) : act.current && act.current !== 'leap' ? act.current : undefined, ice: p.ice, shield: p.shield };
+  };
+  const clickRef = useRef(click);
+  clickRef.current = click;
+
+  const begin = (next: ChessConfig, game?: Game) => {
+    token.current++;
+    engine.reset();
+    Snd.init();
+    Snd.warmChord();
+    c.current = next;
+    setCfg(next);
+    saveCfg(CHESS_KEY, next);
+    g.current = game ?? fresh(next);
+    busy.current = false;
+    over.current = false;
+    act.current = null;
+    pend.current = { ...NO };
+    clearSel();
+    setPromo(null);
+    setEnd(null);
+    setReview(false);
+    setMenu(false);
+    setThinking(false);
+    setSay('');
+    scene.current?.setArrows([]);
+    scene.current?.setBottom(next.kind === 'magic' ? 205 : 0);
+    sync();
+    store();
+    render();
+    if (!human(g.current.s.t)) void rivalTurn();
   };
 
-  const handleClickRef = useRef(handleSquareClick);
-  handleClickRef.current = handleSquareClick;
-
   useEffect(() => {
-    if (!mountRef.current) return;
-    const sc = new ChessScene3D(mountRef.current, (sq) => handleClickRef.current(sq));
-    sceneRef.current = sc;
-    startNewGame(cfg);
-
+    if (!mount.current) return;
+    const sc = new ChessScene3D(mount.current, (sq) => clickRef.current(sq));
+    scene.current = sc;
+    sc.canGrab = (sq) => {
+      const { s } = g.current;
+      return !busy.current && !over.current && !act.current && human(s.t) && s.b[sq] !== '.' && isW(s.b[sq]) === (s.t === 'w') && s.fz !== sq;
+    };
+    sc.isTarget = (sq) => selMoves.current.some((m) => m.t === sq);
+    sc.applyCameraPreset(view, false);
+    let saved: { cfg: ChessConfig; g: Game } | null = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(CHESS_SAVE) || 'null');
+    } catch {
+      saved = null;
+    }
+    if (saved?.g?.hist?.length && saved.cfg.kind === cfg.kind && saved.cfg.vs === cfg.vs) {
+      begin(saved.cfg, saved.g);
+      flash(L('Nadaljujeva', 'Welcome back'), 'gold', L('Partija je tam, kjer si jo pustil', 'Your game is where you left it'), 1700);
+    } else begin(cfg);
     return () => {
-      clearTimeout(aiTimerRef.current);
+      token.current++;
+      engine.reset();
       sc.dispose();
-      sceneRef.current = null;
+      scene.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const startNewGame = (nextCfg = cfg) => {
-    Snd.init();
-    Snd.warmChord();
-    clearTimeout(aiTimerRef.current);
-    try {
-      localStorage.setItem('raka-chess-v2', JSON.stringify(nextCfg));
-    } catch {
-      // ignore
+  // ura teče samo med igro; meni jo proti rivalu ustavi
+  useEffect(() => {
+    if (cfg.kind !== 'clock') return;
+    let t = performance.now();
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      const dt = Math.min(1000, now - t);
+      t = now;
+      const x = g.current;
+      if (over.current || !x.hist.length || menuRef.current) return;
+      const side = x.s.t;
+      const was = x.clk[side];
+      x.clk[side] = Math.max(0, was - dt);
+      if (was > 10000 && x.clk[side] <= 10000 && human(side)) {
+        Snd.heartbeat();
+        buzz(20);
+      }
+      if (!x.clk[side]) {
+        const win: Col = side === 'w' ? 'b' : 'w';
+        const bare = x.s.b.filter((p) => p !== '.' && isW(p) === (win === 'w')).length === 1;
+        finish(bare ? null : win, bare ? L('Čas je potekel, a za mat ni figur.', 'Time ran out, but there is nothing to mate with.') : L('Čas je potekel.', 'Time ran out.'));
+      }
+      render();
+    }, 100);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg.kind]);
+
+  const undo = () => {
+    const x = g.current;
+    if (busy.current || over.current || !x.hist.length) return;
+    tap();
+    let n = c.current.vs === 'ai' ? 2 : 1;
+    if (x.hist.length < n) return;
+    while (n--) {
+      const h = x.hist.pop()!;
+      x.uci.pop();
+      x.s = h.s;
+      x.last = h.last;
+      x.caps.w.length = h.w;
+      x.caps.b.length = h.b;
+      x.cards = h.cards;
     }
-    cfgRef.current = nextCfg;
-    setCfg(nextCfg);
-    stateRef.current = initialChess();
-    histRef.current = [];
-    repsRef.current = { [posKey(stateRef.current)]: 1 };
-    selRef.current = -1;
-    selMovesRef.current = [];
-    lastMoveRef.current = null;
-    capsWRef.current = [];
-    capsBRef.current = [];
-    busyRef.current = false;
-    overRef.current = false;
-    setPromoChoices(null);
-    setEnd(null);
-    setShowSetup(false);
-    syncVisuals();
-    updateHud(false);
-    if (nextCfg.mode === 'ai' && nextCfg.side === 'b') {
-      triggerAi();
-    }
+    x.helped = true;
+    act.current = null;
+    pend.current = { ...NO };
+    clearSel();
+    scene.current?.setArrows([]);
+    sync();
+    store();
+    render();
   };
 
-  const handleUndo = () => {
-    if (busyRef.current || overRef.current || !histRef.current.length) return;
-    Snd.click();
-    let steps = cfgRef.current.mode === 'ai' ? (stateRef.current.t === cfgRef.current.side ? 2 : 1) : 1;
-    while (steps-- > 0 && histRef.current.length) {
-      const h = histRef.current.pop()!;
-      const k = posKey(stateRef.current);
-      if (repsRef.current[k]) repsRef.current[k]--;
-      stateRef.current = h.state;
-      lastMoveRef.current = h.lastMove;
-      capsWRef.current.length = h.capsW;
-      capsBRef.current.length = h.capsB;
-    }
-    overRef.current = false;
-    selRef.current = -1;
-    selMovesRef.current = [];
-    setEnd(null);
-    syncVisuals();
-    updateHud(false);
+  const askHint = async () => {
+    const x = g.current;
+    if (busy.current || over.current || x.hints < 1 || !human(x.s.t)) return;
+    tap();
+    const my = token.current;
+    const at = x.hist.length;
+    x.hints--;
+    x.helped = true;
+    render();
+    const only = legalMoves(x.s).map((m) => ({ f: m.f, t: m.t, promo: m.promo }));
+    const a = await engine.think(x.s, { past: x.hist.map((h) => h.s), ms: 700, depth: 9, only });
+    if (my !== token.current || g.current.hist.length !== at || !a.lines[0]) return;
+    scene.current?.setArrows([{ f: a.lines[0].f, t: a.lines[0].t, color: 0x2fd08a }]);
+    Snd.xpToast();
   };
 
-  const nextCam = () => {
-    Snd.click();
+  const pickCard = (card: Card) => {
+    if (busy.current || over.current || !human(g.current.s.t)) return;
+    tap();
+    buzz(10);
+    const off = act.current === card;
+    act.current = off ? null : card;
+    pend.current = { ...NO, leap: !off && card === 'leap' };
+    clearSel();
+    marks();
+    render();
+  };
+
+  const nextView = () => {
+    tap();
     const order: ChessCamPreset[] = ['classic', 'overhead', 'dramatic'];
-    const preset = order[(order.indexOf(camPreset) + 1) % 3];
-    setCamPreset(preset);
-    sceneRef.current?.applyCameraPreset(preset, true);
+    const v = order[(order.indexOf(view) + 1) % 3];
+    setView(v);
+    saveCfg(VIEW_KEY, { v });
+    scene.current?.applyCameraPreset(v, true);
+    sync();
   };
 
-  const vsAi = cfg.mode === 'ai';
+  const x = g.current;
+  const ai = cfg.vs === 'ai';
   const rival = RIVALS.chess[cfg.lvl - 1];
-  const my = vsAi ? cfg.side : 'w';
-  // capsW = figure, ki jih je vzel beli
-  const caps = (side: 'w' | 'b') => (side === 'w' ? capsW : capsB).map((p) => GLYPH[p.toLowerCase()]).join('');
-  const other = my === 'w' ? 'b' : 'w';
+  const me: Col = ai ? cfg.side : 'w';
+  const foe: Col = me === 'w' ? 'b' : 'w';
+  const turn = x.s.t;
+  const lead = (['w', 'b'] as Col[]).reduce((n, k) => n + (k === 'w' ? 1 : -1) * x.caps[k].reduce((a, p) => a + WORTH[p.toLowerCase()], 0), 0);
+  const strip = (k: Col) => {
+    const d = k === 'w' ? lead : -lead;
+    return (
+      <div className="caps">
+        {cfg.kind === 'clock' && <b className={`clk ${x.clk[k] < 20000 ? 'low' : ''}`}>{time(x.clk[k])}</b>}
+        {cfg.kind !== 'clock' && x.caps[k].slice().sort((a, b) => WORTH[b.toLowerCase()] - WORTH[a.toLowerCase()]).map((p) => GLYPH[p.toLowerCase()] + '\uFE0E').join('')}
+        {d > 0 && <i> +{d}</i>}
+      </div>
+    );
+  };
+  const live = !end && !review && !over.current;
+  const myTurn = live && human(turn);
+  const a = act.current;
+  const p = pend.current;
+  const aimed = (a === 'ice' && p.ice >= 0) || (a === 'shield' && p.shield >= 0);
+  const canGiveUp = live && ai && x.hist.length >= 2 && !x.practice;
 
   return (
-    <div className="stage side-ui" style={{ background: '#5a3a28' }}>
-      <div ref={mountRef} className="gl" />
+    <div className="stage side-ui" style={{ background: '#3a2522' }}>
+      <div ref={mount} className="gl" style={{ touchAction: 'none' }} />
 
       <TopBar
         lang={lang}
         onMenu={() => {
           setDraft(cfg);
-          setShowSetup(true);
+          setMenu(true);
         }}
         right={
-          <Round label={sl ? 'Zamenjaj pogled' : 'Change view'} onClick={nextCam}>
-            <Video size={21} />
+          <Round label={L('Zamenjaj pogled', 'Change view')} onClick={nextView}>
+            <Eye size={22} />
           </Round>
         }
       >
-        <Side name={vsAi ? (sl ? 'Ti' : 'You') : sl ? 'Beli' : 'White'} on={turn === my}>
-          <div className="caps">{caps(my)}</div>
-        </Side>
-        <Side name={vsAi ? (thinking ? (sl ? 'Razmišlja …' : 'Thinking …') : rivalShort(rival, lang)) : sl ? 'Črni' : 'Black'} face={vsAi ? rival.face : undefined} on={turn === other}>
-          <div className="caps">{caps(other)}</div>
-        </Side>
+        <Side name={ai ? L('Ti', 'You') : L('Beli', 'White')} on={turn === me}>{strip(me)}</Side>
+        <Side name={ai ? (thinking ? L('Razmišlja …', 'Thinking …') : rivalShort(rival, lang)) : L('Črni', 'Black')} face={ai ? rival.face : BLACK} on={turn === foe}>{strip(foe)}</Side>
       </TopBar>
+      {say && !end && <p className="say" key={say}>{say}</p>}
+      {shout && <div className={`shout small-s ${shout.tone}`} key={shout.k}>{shout.t}{shout.sub && <small>{shout.sub}</small>}</div>}
 
-      {checkBanner && <div className="shout gold">{sl ? 'Šah!' : 'Check!'}</div>}
-
-      {!end && (
+      {live && (
         <div className="foot" style={{ pointerEvents: 'none' }}>
-          {hint && <p className="hint">{sl ? 'Dotakni se figure in nato polja, kamor naj gre.' : 'Tap a piece, then the square it should go to.'}</p>}
-          <button className="pill" disabled={!canUndo} style={{ opacity: canUndo ? 1 : 0.45, minHeight: 46 }} onClick={handleUndo}>
-            <Undo2 size={18} /> {sl ? 'Vzemi potezo nazaj' : 'Take back'}
-          </button>
+          {hint && !a && <p className="hint">{L('Povleci figuro ali se je dotakni in nato izberi polje.', 'Drag a piece, or tap it and then tap a square.')}</p>}
+          {a && <p className="hint">{aimed ? L('Pripravljeno. Zdaj odigraj svojo potezo.', 'Ready. Now make your move.') : a === 'swap' && p.a >= 0 ? L('Zdaj izberi še drugo figuro.', 'Now pick the second piece.') : CARD_TEXT[a][sl ? 'doSl' : 'doEn']}</p>}
+          {cfg.kind === 'magic' && (
+            <div className="cards" style={{ pointerEvents: 'auto' }}>
+              {CARDS.map((k) => {
+                const side = ai ? me : turn;
+                const has = x.cards[side].includes(k);
+                return (
+                  <button key={k} disabled={!has || !myTurn} aria-pressed={a === k} className={`card-${k}`} onClick={() => pickCard(k)}>
+                    {ICON[k]}
+                    {CARD_TEXT[k][lang]}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {cfg.kind !== 'clock' && (
+            <div className="acts" style={{ pointerEvents: 'auto' }}>
+              <button className="pill" disabled={!myTurn || x.hist.length < (ai ? 2 : 1)} onClick={undo}>
+                <Undo2 size={19} /> {L('Nazaj', 'Undo')}
+              </button>
+              {ai && (
+                <button className="pill" disabled={!myTurn || x.hints < 1} onClick={() => void askHint()}>
+                  <Lightbulb size={19} /> {L('Namig', 'Hint')} {x.hints}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {showSetup && (
-        <MatchSheet lang={lang} title={sl ? 'Šah' : 'Chess'} changed={JSON.stringify(draft) !== JSON.stringify(cfg)} onClose={() => setShowSetup(false)} onStart={() => startNewGame(draft)} onHome={onHome}>
-          <Seg label={sl ? 'Nasprotnik' : 'Opponent'} value={draft.mode} options={[['ai', sl ? 'Proti rivalu' : 'Versus rival'], ['pvp', sl ? 'V dvoje' : 'Two players']]} onChange={(mode) => setDraft({ ...draft, mode })} />
-          {draft.mode === 'ai' && (
-            <>
-              <RivalPick lang={lang} list={RIVALS.chess} value={draft.lvl - 1} onChange={(i) => setDraft({ ...draft, lvl: (i + 1) as 1 | 2 | 3 })} />
-              <Field label={sl ? 'Tvoje figure' : 'Your pieces'}>
-                <Seg label={sl ? 'Figure' : 'Pieces'} value={draft.side} options={[['w', sl ? 'Bele' : 'White'], ['b', sl ? 'Črne' : 'Black']]} onChange={(side) => setDraft({ ...draft, side })} />
-              </Field>
-            </>
+      {menu && (
+        <MatchSheet lang={lang} title={sl ? 'Šah' : 'Chess'} changed={JSON.stringify({ ...draft, help: 0 }) !== JSON.stringify({ ...cfg, help: 0 })} onClose={() => { if (draft.help !== cfg.help) { const n = { ...cfg, help: draft.help }; c.current = n; setCfg(n); saveCfg(CHESS_KEY, n); marks(); } setMenu(false); }} onStart={() => begin(draft)} onHome={onHome}>
+          <Seg label={L('S kom', 'With whom')} value={draft.vs} options={[['ai', L('Proti rivalu', 'Versus rival')], ['friends', L('V dvoje', 'Two players')]]} onChange={(vs) => setDraft({ ...draft, vs })} />
+          {draft.vs === 'ai' && <RivalPick lang={lang} list={RIVALS.chess} value={draft.lvl - 1} onChange={(i) => setDraft({ ...draft, lvl: (i + 1) as Level })} />}
+          <div>
+            <Seg<ChessConfig['kind']> label={L('Način', 'Mode')} value={draft.kind} options={(['game', 'clock', 'magic'] as const).map((k) => [k, KIND_NAME[k][sl ? 0 : 1]])} onChange={(kind) => setDraft({ ...draft, kind })} />
+            <p className="says">{KIND_SAY[draft.kind][sl ? 0 : 1]}</p>
+          </div>
+          {draft.kind === 'clock' && <Seg label={L('Čas', 'Time')} value={draft.mins} options={[[3, '3 min'], [5, '5 min'], [10, '10 min']]} onChange={(mins) => setDraft({ ...draft, mins })} />}
+          {draft.vs === 'ai' && (
+            <details className="more">
+              <summary>{L('Več nastavitev', 'More settings')}</summary>
+              <div>
+                <Field label={L('Tvoje figure', 'Your pieces')}>
+                  <Seg label={L('Figure', 'Pieces')} value={draft.side} options={[['w', L('Bele', 'White')], ['b', L('Črne', 'Black')]]} onChange={(side) => setDraft({ ...draft, side })} />
+                </Field>
+                <Field label={L('Ogrožene figure', 'Pieces in danger')}>
+                  <Seg label={L('Ogrožene figure', 'Pieces in danger')} value={draft.help ? 1 : 0} options={[[1, L('Označi', 'Show')], [0, L('Ne označi', 'Hide')]]} onChange={(v) => setDraft({ ...draft, help: !!v })} />
+                </Field>
+              </div>
+            </details>
+          )}
+          {canGiveUp && (
+            <button className="link" onClick={() => { tap(); setMenu(false); menuRef.current = false; finish(foe, L('Partijo si predal.', 'You resigned.')); }}>
+              {L('Predaj partijo', 'Resign')}
+            </button>
           )}
         </MatchSheet>
       )}
 
-      {promoChoices && (
-        <Sheet label={sl ? 'Nova figura' : 'New piece'}>
-          <h2>{sl ? 'V kaj se spremeni kmet?' : 'What does the pawn become?'}</h2>
+      {promo && (
+        <Sheet label={L('Nova figura', 'New piece')}>
+          <h2>{L('V kaj se spremeni kmet?', 'What does the pawn become?')}</h2>
           <div className="promo">
-            {(['q', 'r', 'b', 'n'] as const).map((pt) => {
-              const move = promoChoices.find((m) => m.promo?.toLowerCase() === pt);
-              return move ? (
-                <button
-                  key={pt}
-                  aria-label={{ q: sl ? 'Dama' : 'Queen', r: sl ? 'Trdnjava' : 'Rook', b: sl ? 'Lovec' : 'Bishop', n: sl ? 'Skakač' : 'Knight' }[pt]}
-                  onClick={() => {
-                    setPromoChoices(null);
-                    executeMove(move);
-                  }}
-                >
-                  {GLYPH[pt]}
+            {(['q', 'r', 'b', 'n'] as const).map((k) => {
+              const m = promo.find((y) => y.promo?.toLowerCase() === k);
+              return m ? (
+                <button key={k} aria-label={{ q: L('Dama', 'Queen'), r: L('Trdnjava', 'Rook'), b: L('Lovec', 'Bishop'), n: L('Skakač', 'Knight') }[k]} onClick={() => { setPromo(null); play(m, fxOf(m)); }}>
+                  {GLYPH[k] + '\uFE0E'}
                 </button>
               ) : null;
             })}
@@ -374,16 +646,32 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
         </Sheet>
       )}
 
-      {end && (
+      {end && !review && (
         <EndSheet
           lang={lang}
           game="chess"
           info={end}
-          rival={vsAi ? rival : undefined}
-          next={vsAi ? RIVALS.chess[cfg.lvl] : undefined}
-          onAgain={() => startNewGame(cfg)}
-          onNext={() => startNewGame({ ...cfg, lvl: (cfg.lvl + 1) as 2 | 3 })}
+          rival={ai ? rival : undefined}
+          next={ai && !x.practice ? RIVALS.chess[cfg.lvl] : undefined}
+          onAgain={() => begin(cfg)}
+          onNext={() => begin({ ...cfg, lvl: (cfg.lvl + 1) as Level })}
           onHome={onHome}
+        >
+          {cfg.kind !== 'magic' && x.hist.length >= 6 && (
+            <Big kind="soft" onClick={() => { tap(); setReview(true); }}>{L('Poglej ključne trenutke', 'See the key moments')}</Big>
+          )}
+        </EndSheet>
+      )}
+      {review && (
+        <Review
+          lang={lang}
+          states={[...x.hist.map((h) => h.s), x.s]}
+          uci={x.uci}
+          me={ai ? cfg.side : null}
+          flip={flip()}
+          scene={scene.current!}
+          onRetry={(s) => begin({ ...cfg, vs: 'ai', kind: 'game', side: s.t }, { ...fresh(cfg, s), practice: true })}
+          onClose={() => { scene.current?.setBottom(0); scene.current?.setArrows([]); sync(); setReview(false); }}
         />
       )}
     </div>

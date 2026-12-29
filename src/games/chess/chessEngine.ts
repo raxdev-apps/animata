@@ -6,6 +6,9 @@ export interface ChessState {
   ep: number;
   hm: number;
   fm: number;
+  /** čarobni šah: zaledenela figura igralca na potezi in figura, ki je ta hip ni mogoče vzeti */
+  fz?: number;
+  sh?: number;
 }
 
 export interface ChessMove {
@@ -62,7 +65,7 @@ const DR = [
 ];
 
 const VAL: Record<string, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
-const PST: Record<string, number[]> = {
+export const PST: Record<string, number[]> = {
   p: [
     0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 10, -20, -20, 10, 10, 5, 5, -5, -10, 0, 0, -10, -5, 5, 0, 0, 0, 20, 20, 0, 0, 0, 5,
     5, 10, 25, 25, 10, 5, 5, 10, 10, 20, 30, 30, 20, 10, 10, 50, 50, 50, 50, 50, 50, 50, 50, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -312,6 +315,7 @@ export const inCheck = (s: ChessState): boolean => attacked(s.b, kingSq(s.b, s.t
 export function legalMoves(s: ChessState): ChessMove[] {
   const w = s.t === 'w';
   return genMoves(s).filter((m) => {
+    if (m.f === s.fz || (m.cap && m.t === s.sh)) return false;
     const n = applyMove(s, m);
     return !attacked(n.b, kingSq(n.b, w), !w);
   });

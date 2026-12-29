@@ -11,6 +11,7 @@ import {
   StudioContext,
 } from '../../engine/threeUtils';
 import { ChessMove, ChessState, inCheck, isW, kingSq, ROOKHOP } from './chessEngine';
+import { drawPiece } from './pieceArt';
 
 interface ActiveAnim {
   move: ChessMove;
@@ -21,6 +22,8 @@ interface ActiveAnim {
   t0: number;
   dur: number;
   struck: boolean;
+  quick: boolean;
+  p0: THREE.Vector3;
 }
 
 interface Shard {
@@ -71,6 +74,7 @@ export class ChessScene3D {
   private shake = 0;
   private hitstop = 0;
   private camPreset: ChessCamPreset = 'classic';
+  private last: ChessState | null = null;
   private camGoalPos = new THREE.Vector3(0, 9.8, 10.6);
   private camGoalTarget = new THREE.Vector3(0, 0.2, 0.2);
   private camTransitioning = false;
@@ -84,7 +88,7 @@ export class ChessScene3D {
 
   constructor(private container: HTMLElement, onSquareClick: (sq: number) => void) {
     this.onSquareClick = onSquareClick;
-    this.studio = createStudioRenderer(container, 0x5a3a28, 0.016);
+    this.studio = createStudioRenderer(container, 0x3a2522, 0.016);
     const { scene, renderer } = this.studio;
 
     const w = Math.max(1, container.clientWidth);
@@ -96,7 +100,7 @@ export class ChessScene3D {
     this.controls.enableDamping = !isSoftwareGl;
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.46;
-    this.controls.minPolarAngle = 0.12;
+    this.controls.minPolarAngle = 0.01;
     this.controls.minDistance = 6.5;
     this.controls.maxDistance = 20;
     this.controls.enablePan = false;
@@ -130,7 +134,6 @@ export class ChessScene3D {
 
     // Materials
     const ivoryTex = createMarbleTexture(renderer, 'ivory');
-    const obsTex = createMarbleTexture(renderer, 'obsidian');
     const walnutTex = createWalnutTexture(renderer, 0);
 
     this.ivoryMat = new THREE.MeshPhysicalMaterial({
@@ -142,10 +145,9 @@ export class ChessScene3D {
       clearcoatRoughness: 0.25,
     });
     this.obsidianMat = new THREE.MeshPhysicalMaterial({
-      map: obsTex,
-      color: 0x2c2730,
-      roughness: 0.22,
-      metalness: 0.24,
+      color: 0x2a2430,
+      roughness: 0.34,
+      metalness: 0.08,
       clearcoat: 0.45,
       clearcoatRoughness: 0.18,
     });
@@ -160,14 +162,14 @@ export class ChessScene3D {
       metalness: 0.82,
     });
 
-    this.buildBoard(walnutTex, ivoryTex, obsTex);
+    this.buildBoard(walnutTex);
     scene.add(this.boardGroup);
-    scene.add(this.pieceGroup);
+    scene.add(this.pieceGroup, this.arrows, this.magic);
     scene.add(this.markerGroup);
     scene.add(this.fxGroup);
 
-    // Rising embers from the 4 corner braziers
-    const emberCount = 48;
+    // Rising embers from the two far braziers
+    const emberCount = 26;
     const emberGeo = new THREE.SphereGeometry(0.04, 6, 6);
     const emberMat = new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.82 });
     this.emberInst = new THREE.InstancedMesh(emberGeo, emberMat, emberCount);
@@ -175,11 +177,9 @@ export class ChessScene3D {
     const corners = [
       [-5.1, -5.1],
       [5.1, -5.1],
-      [-5.1, 5.1],
-      [5.1, 5.1],
     ];
     for (let i = 0; i < emberCount; i++) {
-      const [bx, bz] = corners[i % 4];
+      const [bx, bz] = corners[i % 2];
       this.embers.push({
         baseX: bx,
         baseZ: bz,
@@ -196,7 +196,9 @@ export class ChessScene3D {
     this.ro.observe(container);
 
     const el = renderer.domElement;
-    el.addEventListener('pointerdown', this.onPointerDown);
+    // pred kamero, da lahko prijeta figura prepreči vrtenje
+    this.container.addEventListener('pointerdown', this.onPointerDown, true);
+    el.addEventListener('pointercancel', this.onPointerUp);
     el.addEventListener('pointerup', this.onPointerUp);
     el.addEventListener('pointermove', this.onPointerMove);
 
@@ -204,14 +206,12 @@ export class ChessScene3D {
   }
 
   private buildBoard(
-    walnutTex: THREE.CanvasTexture,
-    ivoryTex: THREE.CanvasTexture,
-    obsTex: THREE.CanvasTexture
+    walnutTex: THREE.CanvasTexture
   ): void {
     // Table surface beneath the board
     const floor = new THREE.Mesh(
       new THREE.CylinderGeometry(60, 60, 0.5, 48),
-      new THREE.MeshStandardMaterial({ color: 0x6d4630, roughness: 0.8, metalness: 0.05 })
+      new THREE.MeshStandardMaterial({ color: 0x3f2a26, roughness: 0.9, metalness: 0.05 })
     );
     floor.position.y = -0.82;
     floor.receiveShadow = true;
@@ -243,8 +243,6 @@ export class ChessScene3D {
     const brazierCoords = [
       [-5.1, -5.1],
       [5.1, -5.1],
-      [-5.1, 5.1],
-      [5.1, 5.1],
     ];
     for (const [bx, bz] of brazierCoords) {
       const g = new THREE.Group();
@@ -278,8 +276,8 @@ export class ChessScene3D {
 
     // 64 Honed Marble Tiles
     const tileGeo = new THREE.BoxGeometry(0.985, 0.08, 0.985);
-    const lightTileMat = new THREE.MeshStandardMaterial({ map: ivoryTex, color: 0xe6dac4, roughness: 0.3, metalness: 0.04 });
-    const darkTileMat = new THREE.MeshStandardMaterial({ map: obsTex, color: 0x3b3339, roughness: 0.32, metalness: 0.1 });
+    const lightTileMat = new THREE.MeshStandardMaterial({ color: 0xcda671, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 });
+    const darkTileMat = new THREE.MeshStandardMaterial({ color: 0x84492d, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 });
 
     for (let sq = 0; sq < 64; sq++) {
       const r = sq >> 3;
@@ -295,13 +293,69 @@ export class ChessScene3D {
     }
   }
 
+  private coords = new THREE.Group();
+  /** a–h in 1–8 na okvirju, vedno obrnjeno k igralcu */
+  private drawCoords(): void {
+    if (!this.coords.children.length) {
+      for (let i = 0; i < 16; i++) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 64;
+        const x = c.getContext('2d')!;
+        x.fillStyle = '#ffe2ad';
+        x.font = '700 46px Rubik, sans-serif';
+        x.textAlign = 'center';
+        x.textBaseline = 'middle';
+        x.fillText(i < 8 ? 'abcdefgh'[i] : String(i - 7), 32, 35);
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.36), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+        m.rotation.order = 'YXZ';
+        m.rotation.x = -Math.PI / 2;
+        this.coords.add(m);
+      }
+      this.boardGroup.add(this.coords);
+    }
+    const k = this.flip ? -1 : 1;
+    this.coords.children.forEach((m, i) => {
+      if (i < 8) m.position.set(i - 3.5, 0.0, 4.42 * k);
+      else m.position.set(-4.42 * k, 0.0, 3.5 - (i - 8));
+      m.rotation.y = this.flip ? Math.PI : 0;
+    });
+  }
+
   private sqWorld(sq: number): [number, number] {
     const c = sq & 7;
     const r = sq >> 3;
     return [c - 3.5, 3.5 - r];
   }
 
+  private models: Record<string, THREE.Group> = {};
+  private flat = false;
+
+  /** Figura je kopija predloge, zato se geometrija ne kopiči. */
   private createPieceMesh(piece: string): THREE.Group {
+    const key = (this.flat ? 'f' : 's') + piece;
+    const tpl = (this.models[key] ??= this.flat ? this.buildToken(piece) : this.buildPiece(piece));
+    const g = tpl.clone();
+    if (this.flat) g.rotation.y = this.flip ? Math.PI : 0;
+    return g;
+  }
+
+  /** Pogled od zgoraj: jasne ploščate figure kot v šahovski knjigi. */
+  private buildToken(piece: string): THREE.Group {
+    const g = new THREE.Group();
+    const tex = new THREE.CanvasTexture(drawPiece(piece, 256));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.98), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.05;
+    m.renderOrder = 3;
+    g.add(m);
+    return g;
+  }
+
+  private buildPiece(piece: string): THREE.Group {
     const white = isW(piece);
     const type = piece.toLowerCase();
     const bodyMat = white ? this.ivoryMat : this.obsidianMat;
@@ -376,38 +430,33 @@ export class ChessScene3D {
       ]);
       addRing(0.27, 0.28, 0.024);
 
-      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, 0.62, 16), bodyMat);
-      neck.position.set(0, 0.6, -0.05);
-      neck.rotation.x = 0.25;
-      neck.castShadow = true;
-      g.add(neck);
-
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.44), bodyMat);
-      head.position.set(0, 0.92, 0.12);
-      head.rotation.x = 0.32;
+      // konjska glava iz ene same silhuete z zaobljenimi robovi
+      const sh = new THREE.Shape();
+      sh.moveTo(-0.24, 0);
+      sh.bezierCurveTo(-0.32, 0.3, -0.3, 0.62, -0.1, 0.84);
+      sh.lineTo(-0.08, 1.0);
+      sh.lineTo(0.03, 0.88);
+      sh.bezierCurveTo(0.14, 0.84, 0.2, 0.76, 0.27, 0.64);
+      sh.bezierCurveTo(0.35, 0.54, 0.42, 0.5, 0.4, 0.4);
+      sh.bezierCurveTo(0.36, 0.32, 0.27, 0.34, 0.2, 0.4);
+      sh.bezierCurveTo(0.12, 0.44, 0.06, 0.42, 0.04, 0.38);
+      sh.bezierCurveTo(0.06, 0.26, 0.22, 0.18, 0.23, 0);
+      sh.closePath();
+      const headGeo = new THREE.ExtrudeGeometry(sh, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.075, bevelSize: 0.05, bevelSegments: 4, curveSegments: 10 });
+      headGeo.translate(0, 0, -0.06);
+      headGeo.rotateY(-Math.PI / 2);
+      const head = new THREE.Mesh(headGeo, bodyMat);
+      head.position.set(0, 0.3, -0.03);
+      head.scale.set(1, 1.02, 1);
       head.castShadow = true;
       g.add(head);
-
-      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.24), bodyMat);
-      snout.position.set(0, 0.82, 0.34);
-      snout.rotation.x = 0.45;
-      snout.castShadow = true;
-      g.add(snout);
-
-      const mane = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.54, 0.18), trimMat);
-      mane.position.set(0, 0.72, -0.18);
-      mane.rotation.x = 0.18;
-      g.add(mane);
-
-      // Ears
-      [-0.08, 0.08].forEach((ex) => {
-        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.18, 8), bodyMat);
-        ear.position.set(ex, 1.12, -0.02);
-        ear.rotation.x = -0.15;
-        g.add(ear);
+      [-1, 1].forEach((k) => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), trimMat);
+        eye.position.set(k * 0.135, 0.98, 0.09);
+        g.add(eye);
       });
 
-      g.rotation.y = white ? Math.PI : 0;
+      g.rotation.y = white ? Math.PI - 0.7 : 0.7; // rahlo postrani, da je konj videti kot konj
     } else if (type === 'b') {
       addLathe([
         [0, 0],
@@ -425,6 +474,10 @@ export class ChessScene3D {
       const finial = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 14), trimMat);
       finial.position.y = 1.42;
       g.add(finial);
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.2), trimMat);
+      slit.position.set(0, 1.17, 0.15);
+      slit.rotation.x = -0.75;
+      g.add(slit);
     } else if (type === 'q') {
       addLathe([
         [0, 0],
@@ -441,8 +494,11 @@ export class ChessScene3D {
       addRing(0.26, 0.98, 0.028);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 8), bodyMat);
+        spike.position.set(Math.cos(a) * 0.27, 1.42, Math.sin(a) * 0.27);
+        g.add(spike);
         const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), trimMat);
-        pearl.position.set(Math.cos(a) * 0.26, 1.38, Math.sin(a) * 0.26);
+        pearl.position.set(Math.cos(a) * 0.27, 1.56, Math.sin(a) * 0.27);
         g.add(pearl);
       }
       const crownOrb = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 16), trimMat);
@@ -486,7 +542,10 @@ export class ChessScene3D {
       this.applyCameraPreset(this.camPreset, true);
     }
 
-    // Rebuild piece meshes cleanly
+    this.last = state;
+    this.drawCoords();
+    this.toppled = null;
+    // figure postavi na novo
     for (let sq = 0; sq < 64; sq++) {
       const old = this.pieceMeshes[sq];
       if (old) {
@@ -507,75 +566,108 @@ export class ChessScene3D {
     this.updateMarkers(state, selectedSq, legalForSel, lastMove);
   }
 
-  public updateMarkers(
-    state: ChessState,
-    selectedSq: number,
-    legalForSel: ChessMove[],
-    lastMove: ChessMove | null
-  ): void {
-    while (this.markerGroup.children.length) {
-      const ch = this.markerGroup.children[0];
-      this.markerGroup.remove(ch);
-    }
+  private gSq = new THREE.PlaneGeometry(0.985, 0.985).rotateX(-Math.PI / 2);
+  private gRing = new THREE.RingGeometry(0.36, 0.47, 36).rotateX(-Math.PI / 2);
+  private gDot = new THREE.CircleGeometry(0.19, 28).rotateX(-Math.PI / 2);
+  private mats: Record<string, THREE.MeshBasicMaterial> = {};
+  private mat(color: number, opacity: number): THREE.MeshBasicMaterial {
+    return (this.mats[`${color}/${opacity}`] ??= new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false }));
+  }
 
-    const addSquareHighlight = (sq: number, color: number, opacity: number) => {
+  public updateMarkers(state: ChessState, selectedSq: number, legalForSel: ChessMove[], lastMove: ChessMove | null, danger: number[] = [], pick: number[] = []): void {
+    this.markerGroup.clear();
+    const add = (geo: THREE.BufferGeometry, sq: number, color: number, opacity: number, y: number) => {
       const [wx, wz] = this.sqWorld(sq);
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.92, 0.92),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
-      );
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(wx, 0.014, wz);
+      const m = new THREE.Mesh(geo, this.mat(color, opacity));
+      m.position.set(wx, y, wz);
+      m.renderOrder = 1;
       this.markerGroup.add(m);
     };
-
-    const addRingMarker = (sq: number, color: number, inner: number, outer: number) => {
-      const [wx, wz] = this.sqWorld(sq);
-      const m = new THREE.Mesh(
-        new THREE.RingGeometry(inner, outer, 36),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false })
-      );
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(wx, 0.022, wz);
-      this.markerGroup.add(m);
-    };
-
     if (lastMove) {
-      addSquareHighlight(lastMove.f, 0xffb938, 0.4);
-      addSquareHighlight(lastMove.t, 0xffb938, 0.55);
+      add(this.gSq, lastMove.f, 0xffc22e, 0.38, 0.012);
+      add(this.gSq, lastMove.t, 0xffc22e, 0.55, 0.012);
     }
-
     if (inCheck(state)) {
       const k = kingSq(state.b, state.t === 'w');
-      if (k >= 0) {
-        addSquareHighlight(k, 0xe83b4c, 0.48);
-        addRingMarker(k, 0xff5a68, 0.38, 0.46);
-      }
+      if (k >= 0) add(this.gSq, k, 0xee2f3a, 0.72, 0.014);
     }
-
-    if (selectedSq >= 0) {
-      addSquareHighlight(selectedSq, 0x2fb277, 0.75);
-      addRingMarker(selectedSq, 0xffe29c, 0.38, 0.45);
-    }
-
+    for (const sq of danger) add(this.gRing, sq, 0xff6a2a, 0.95, 0.02);
+    for (const sq of pick) add(this.gSq, sq, 0x6fd2ff, 0.45, 0.018);
+    if (selectedSq >= 0) add(this.gSq, selectedSq, 0x2fd08a, 0.75, 0.016);
     for (const m of legalForSel) {
-      if (m.cap) {
-        addSquareHighlight(m.t, 0xe0483f, 0.5);
-        addRingMarker(m.t, 0xff5a4a, 0.33, 0.46);
-      } else {
-        const [wx, wz] = this.sqWorld(m.t);
-        const dot = new THREE.Mesh(
-          new THREE.CircleGeometry(0.21, 28),
-          new THREE.MeshBasicMaterial({ color: 0x2fb277, transparent: true, opacity: 0.95, depthWrite: false })
-        );
-        dot.rotation.x = -Math.PI / 2;
-        dot.position.set(wx, 0.022, wz);
-        this.markerGroup.add(dot);
-      }
+      if (m.cap) add(this.gRing, m.t, 0xee2f3a, 0.95, 0.022);
+      else add(this.gDot, m.t, 0x1fae70, 0.95, 0.022);
     }
   }
 
+  private arrows = new THREE.Group();
+  /** Puščice na plošči: namig, najboljša poteza, odigrana poteza. */
+  public setArrows(list: { f: number; t: number; color: number }[]): void {
+    this.arrows.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.arrows.clear();
+    for (const a of list) {
+      const [x0, z0] = this.sqWorld(a.f);
+      const [x1, z1] = this.sqWorld(a.t);
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const sh = new THREE.Shape();
+      const w = 0.1;
+      sh.moveTo(-w, 0.12);
+      sh.lineTo(-w, len - 0.44);
+      sh.lineTo(-0.27, len - 0.44);
+      sh.lineTo(0, len - 0.02);
+      sh.lineTo(0.27, len - 0.44);
+      sh.lineTo(w, len - 0.44);
+      sh.lineTo(w, 0.12);
+      sh.closePath();
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshBasicMaterial({ color: a.color, transparent: true, opacity: 0.88, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
+      m.rotation.x = -Math.PI / 2;
+      const holder = new THREE.Group();
+      holder.add(m);
+      holder.rotation.y = Math.atan2(-(x1 - x0), -(z1 - z0));
+      holder.position.set(x0, 0.06, z0);
+      m.renderOrder = 6;
+      this.arrows.add(holder);
+    }
+  }
+
+  private magic = new THREE.Group();
+  /** Led in ščit čarobnega šaha. */
+  public setMagic(ice: number[], shield: number[]): void {
+    this.magic.clear();
+    for (const [list, color, geo] of [
+      [ice, 0x9fe4ff, new THREE.BoxGeometry(0.86, 1.3, 0.86)],
+      [shield, 0xffd257, new THREE.SphereGeometry(0.62, 20, 16)],
+    ] as [number[], number, THREE.BufferGeometry][])
+      for (const sq of list) {
+        const [x, z] = this.sqWorld(sq);
+        if (this.flat) {
+          // od zgoraj: obarvano polje z obročem čez figuro
+          for (const [fg, o, y] of [[this.gSq, 0.5, 0.045], [this.gRing, 1, 0.075]] as [THREE.BufferGeometry, number, number][]) {
+            const q = new THREE.Mesh(fg, this.mat(color === 0x9fe4ff ? 0x35b6f2 : 0xffb400, o));
+            q.position.set(x, y, z);
+            q.renderOrder = y > 0.05 ? 5 : 2;
+            this.magic.add(q);
+          }
+          continue;
+        }
+        const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.42, roughness: 0.08, metalness: 0.1, emissive: color, emissiveIntensity: 0.25, depthWrite: false }));
+        m.position.set(x, 0.62, z);
+        this.magic.add(m);
+      }
+  }
+
+  private toppled: { mesh: THREE.Group; t: number; dir: number } | null = null;
+  /** Ob matu se kralj prevrne. */
+  public toppleKing(sq: number): void {
+    const mesh = this.pieceMeshes[sq];
+    if (mesh && !this.flat) this.toppled = { mesh, t: 0, dir: Math.random() < 0.5 ? 1 : -1 };
+  }
+
+  /** 1 = običajno, manj = hitreje (igra na uro) */
+  public pace = 1;
   public animateMove(state: ChessState, move: ChessMove, onDone: (m: ChessMove) => void): void {
+    const dropped = this.dropped === move.f;
+    this.dropped = -1;
     const moverMesh = this.pieceMeshes[move.f];
     if (!moverMesh) {
       onDone(move);
@@ -602,8 +694,10 @@ export class ChessScene3D {
       victimMesh,
       victimWhite: move.cap ? isW(move.cap) : false,
       t0: performance.now(),
-      dur: 460 + dist * 75 + (move.cap ? 360 : 0),
+      dur: dropped ? 130 : (460 + dist * 75 + (move.cap ? 360 : 0)) * this.pace,
       struck: false,
+      quick: dropped,
+      p0: moverMesh.position.clone(),
     };
     this.onAnimDone = onDone;
     Snd.chessSlide();
@@ -653,27 +747,40 @@ export class ChessScene3D {
     Snd.chessSmash();
   }
 
+  private bottom = 0;
+  /** dodaten prostor spodaj, kadar je odprta analiza */
+  public setBottom(px: number): void {
+    if (this.bottom === px) return;
+    this.bottom = px;
+    this.applyCameraPreset(this.camPreset, true);
+  }
+
   private off = { x: 0, y: 0 };
   private offGoal = { x: 0, y: 0 };
 
   /** Cela šahovnica je vedno v sliki. Pokonci na telefonu gledamo bolj od zgoraj, da so polja velika. */
   public applyCameraPreset(preset: ChessCamPreset, animate = true): void {
     this.camPreset = preset;
+    const flat = preset === 'overhead';
+    if (flat !== this.flat) {
+      this.flat = flat;
+      if (this.last) this.syncBoard(this.last, -1, [], null, this.flip);
+    }
     const sign = this.flip ? -1 : 1;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     const tall = h > w;
     const dir =
       preset === 'classic'
-        ? new THREE.Vector3(0, tall ? 1.5 : 1, (tall ? 0.8 : 1.08) * sign)
+        ? new THREE.Vector3(0, tall ? 1.3 : 1, (tall ? 0.92 : 1.02) * sign)
         : preset === 'overhead'
-        ? new THREE.Vector3(0, 1, 0.1 * sign)
+        ? new THREE.Vector3(0, 1, 0.012 * sign)
         : new THREE.Vector3(0.62 * sign, tall ? 0.95 : 0.66, 0.8 * sign);
     const e = 4.35;
     const pts: THREE.Vector3[] = [];
-    for (const x of [-e, e]) for (const z of [-e, e]) pts.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.86, 1.75, z * 0.86));
+    for (const x of [-e, e]) for (const z of [-e, e]) pts.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.86, flat ? 0 : 1.75, z * 0.86));
     const low = h < 500;
-    const ins = tall ? { t: 78, r: 6, b: 78, l: 6 } : { t: low ? 60 : 74, r: 20, b: low ? 6 : 70, l: 20 };
+    const ins = tall ? { t: 88, r: 6, b: Math.max(150, this.bottom), l: 6 } : low ? { t: 56, r: 12, b: 6, l: 236 } : { t: 78, r: 20, b: Math.max(96, this.bottom), l: 20 };
     const g = fitView(pts, new THREE.Vector3(0, 0.1, 0), dir, this.camera.fov, w, h, ins);
     this.camGoalPos.copy(g.pos);
     this.camGoalTarget.copy(g.look);
@@ -691,7 +798,15 @@ export class ChessScene3D {
     }
   }
 
+  /** ali je polje cilj izbrane figure; tak dotik ima prednost pred figuro, ki polje zakriva */
+  public isTarget: (sq: number) => boolean = () => false;
+
   private pickSquare(clientX: number, clientY: number): number {
+    const p = this.boardPoint(clientX, clientY);
+    if (p && Math.abs(p.x) < 4 && Math.abs(p.z) < 4) {
+      const sq = Math.floor(4 - p.z) * 8 + Math.floor(p.x + 4);
+      if (this.flat || this.isTarget(sq)) return sq;
+    }
     const rect = this.studio.renderer.domElement.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -708,18 +823,72 @@ export class ChessScene3D {
     return -1;
   }
 
+  /** ali igralec lahko prime figuro na tem polju */
+  public canGrab: (sq: number) => boolean = () => false;
+  private grab = -1;
+  private dragging = false;
+  private dropped = -1;
+  private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  private boardPoint(clientX: number, clientY: number, y = 0): THREE.Vector3 | null {
+    const rect = this.studio.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    this.plane.constant = -y;
+    return this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
+  }
+
   private onPointerDown = (e: PointerEvent) => {
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    const sq = this.pickSquare(e.clientX, e.clientY);
+    this.grab = sq >= 0 && !this.anim && this.canGrab(sq) ? sq : -1;
+    this.dragging = false;
+    // vrti se samo 3D pogled, in to le, če dotik ne začne na figuri
+    this.controls.enabled = !this.flat && this.grab < 0 && !(sq >= 0 && this.pieceMeshes[sq]);
+    if (this.grab >= 0) this.studio.renderer.domElement.setPointerCapture(e.pointerId);
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    this.controls.enabled = true;
+    const from = this.grab;
+    this.grab = -1;
+    if (this.dragging) {
+      this.dragging = false;
+      const p = this.boardPoint(e.clientX, e.clientY);
+      const c = p ? Math.floor(p.x + 4) : -1;
+      const r = p ? Math.floor(4 - p.z) : -1;
+      const sq = c >= 0 && c < 8 && r >= 0 && r < 8 && e.type !== 'pointercancel' ? r * 8 + c : -1;
+      if (sq >= 0 && sq !== from) {
+        this.dropped = from;
+        this.onSquareClick(sq);
+        this.dropped = -1;
+      }
+      // če poteza ni stekla, gre figura nazaj na svoje polje
+      const m = this.pieceMeshes[from];
+      if (m && !this.anim) {
+        const [x, z] = this.sqWorld(from);
+        m.position.set(x, 0, z);
+      }
+      return;
+    }
     const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
-    if (dist > 8) return; // user was orbiting camera
+    if (dist > 8 || e.type === 'pointercancel') return; // vrtenje pogleda
     const sq = this.pickSquare(e.clientX, e.clientY);
     if (sq >= 0) this.onSquareClick(sq);
   };
 
   private onPointerMove = (e: PointerEvent) => {
+    if (this.grab >= 0) {
+      if (!this.dragging && Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y) > 9) {
+        this.dragging = true;
+        this.onSquareClick(this.grab);
+      }
+      const m = this.dragging ? this.pieceMeshes[this.grab] : null;
+      const p = m && this.boardPoint(e.clientX, e.clientY, 0);
+      if (m && p) m.position.set(THREE.MathUtils.clamp(p.x, -4.3, 4.3), 0.32, THREE.MathUtils.clamp(p.z, -4.3, 4.3));
+      return;
+    }
+    if (e.pointerType !== 'mouse') return;
     const sq = this.pickSquare(e.clientX, e.clientY);
     if (sq !== this.hoveredSq) {
       this.hoveredSq = sq;
@@ -777,7 +946,7 @@ export class ChessScene3D {
       const u = Math.min(1, (now - a.t0) / a.dur);
       const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
 
-      if (a.victimMesh && !a.struck && u >= 0.76) {
+      if (a.victimMesh && !a.struck && u >= (a.quick ? 0.5 : 0.76)) {
         a.struck = true;
         this.pieceGroup.remove(a.victimMesh);
         this.shatterAt(a.victimSq, a.victimWhite);
@@ -786,6 +955,10 @@ export class ChessScene3D {
       a.movers.forEach((mv, idx) => {
         const [x0, z0] = this.sqWorld(mv.from);
         const [x1, z1] = this.sqWorld(mv.to);
+        if (idx === 0 && a.quick) {
+          mv.mesh.position.lerpVectors(a.p0, new THREE.Vector3(x1, 0, z1), ease(u));
+          return;
+        }
         const isDuel = idx === 0 && !!a.victimMesh;
         let k = 0;
         let y = 0;
@@ -815,6 +988,19 @@ export class ChessScene3D {
         this.onAnimDone = null;
         Snd.chessPlace();
         if (cb) cb(finishedMove);
+      }
+    }
+
+    if (this.toppled && this.toppled.t < 1) {
+      const k = this.toppled;
+      const was = k.t;
+      k.t = Math.min(1, k.t + rawDt * 1.5);
+      const e = k.t * k.t;
+      k.mesh.rotation.z = k.dir * e * Math.PI * 0.49;
+      k.mesh.position.y = 0.36 * e;
+      if (was < 1 && k.t >= 1) {
+        this.shake = 0.3;
+        Snd.chessPlace();
       }
     }
 
@@ -874,7 +1060,8 @@ export class ChessScene3D {
     this.off.y += (this.offGoal.y - this.off.y) * ko;
     applyOffset(this.camera, this.container.clientWidth, this.container.clientHeight, this.off.x, this.off.y);
 
-    // Decaying camera impact shake
+    // tresljaj ob udarcu velja samo za to sliko, kamera se ne sme trajno premakniti
+    const rest = this.camera.position.clone();
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - rawDt * 2.2);
       this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.32;
@@ -882,6 +1069,7 @@ export class ChessScene3D {
     }
 
     this.studio.renderer.render(this.studio.scene, this.camera);
+    this.camera.position.copy(rest);
     scheduleNextFrame(
       this.studio.renderer,
       this.tick,
@@ -895,9 +1083,10 @@ export class ChessScene3D {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     const el = this.studio.renderer.domElement;
-    el.removeEventListener('pointerdown', this.onPointerDown);
+    this.container.removeEventListener('pointerdown', this.onPointerDown, true);
     el.removeEventListener('pointerup', this.onPointerUp);
     el.removeEventListener('pointermove', this.onPointerMove);
+    el.removeEventListener('pointercancel', this.onPointerUp);
     this.ro.disconnect();
     this.controls.dispose();
     this.studio.dispose();

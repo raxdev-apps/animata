@@ -18,6 +18,11 @@ export interface ClubProfile {
   beaten?: Record<string, number>;
   /** trik udarci: oznaka -> zvezdice (1 do 3) */
   tricks?: Record<string, number>;
+  /** šahovski rejting iz partij brez pomoči */
+  chessRating?: number;
+  /** dnevna uganka: zadnji rešeni dan in dni zapored */
+  dailyDay?: string;
+  dailyRow?: number;
   /** partije dveh igralcev na eni napravi danes (dan, število) */
   localDay?: string;
   localN?: number;
@@ -219,6 +224,37 @@ class ClubProgress {
     this.save();
     const mrx = old ? 0 : this.onResult?.(60, this.getRankIndex() >= 5) ?? 0;
     return { xp, mrx, streak: this.profile.streak, levelUp: this.getRankIndex() > before, firstWin: !old };
+  }
+
+  /** Rejting po Elu; šteje samo partija brez namigov in vračanja potez. */
+  public rateChess(opponent: number, score: 0 | 0.5 | 1): { now: number; diff: number } {
+    const old = this.profile.chessRating ?? 600;
+    const diff = Math.round(36 * (score - 1 / (1 + Math.pow(10, (opponent - old) / 400))));
+    this.profile.chessRating = Math.max(100, old + diff);
+    this.save();
+    return { now: this.profile.chessRating, diff: this.profile.chessRating - old };
+  }
+
+  public dayKey(offset = 0): string {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  }
+
+  public dailyDone(): boolean {
+    return this.profile.dailyDay === this.dayKey();
+  }
+
+  /** Dnevna uganka: ena nagrada na dan. */
+  public recordDaily(): MatchReward {
+    if (this.dailyDone()) return { xp: 0, mrx: 0, streak: this.profile.streak, levelUp: false, firstWin: false };
+    this.profile.dailyRow = this.profile.dailyDay === this.dayKey(-1) ? (this.profile.dailyRow || 0) + 1 : 1;
+    this.profile.dailyDay = this.dayKey();
+    const before = this.getRankIndex();
+    this.profile.xp += 50;
+    this.save();
+    const mrx = this.onResult?.(150, this.getRankIndex() >= 5) ?? 0;
+    return { xp: 50, mrx, streak: this.profile.streak, levelUp: this.getRankIndex() > before, firstWin: true };
   }
 
   public trickStars(id: string): number {

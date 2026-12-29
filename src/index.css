@@ -175,3 +175,23 @@ details.more > div { display: grid; gap: 14px; }
 .marks { border-collapse: separate; border-spacing: 0 2px; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; } .marks th { font-size: 14px; font-weight: 600; opacity: .85; width: 35px; } .marks td { height: 24px; padding: 0 4px; text-align: center; background: var(--glass); } .marks td:first-child { text-align: left; padding: 0 8px 0 11px; border-radius: 12px 0 0 12px; font-size: 13px; } .marks td:last-child { border-radius: 0 12px 12px 0; } .marks tr.on td { background: var(--paper); color: var(--ink); } .marks td.c { color: #2fb277; }
 @media (orientation: landscape) and (max-height: 480px) { .calls { grid-template-columns: 1fr 1fr; } .calls button { min-height: 42px; } .marks { font-size: 12px; } .marks th { width: 22px; font-size: 11px; } .marks td { padding: 0 1px; } .side-ui .under { width: 238px; } .say { top: 62px; } }
 .pick .row .big.pal { flex: 0 0 62px; padding: 0; display: grid; place-items: center; background: var(--paper); }
+
+/* šah */
+.clk { font-size: 21px; font-weight: 800; letter-spacing: 0; font-variant-numeric: tabular-nums; } .clk.low { color: #ee4f3a; }
+.caps i { font-style: normal; font-weight: 700; font-size: 13px; opacity: .8; }
+.shout.small-s { font-size: clamp(32px, 10vw, 54px); }
+.acts { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; } .acts .pill { min-height: 48px; padding: 0 18px; font-size: 16px; } .acts .pill:disabled { opacity: .45; }
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; width: min(100%, 400px); }
+.cards button { display: grid; justify-items: center; gap: 3px; min-height: 62px; padding: 8px 4px 7px; border-radius: 16px; font-size: 14px; font-weight: 700; color: #2b1712; transition: transform .14s; }
+.cards button:disabled { opacity: .35; } .cards button[aria-pressed=true] { transform: translateY(-8px); box-shadow: 0 0 0 4px #fff5e4; }
+.card-ice { background: #9fdcf5; } .card-shield { background: #ffcf5c; } .card-leap { background: #8fdcae; } .card-swap { background: #f5a98a; }
+.bar .ttl { flex: 1; text-align: center; line-height: 1.2; text-shadow: 0 1px 8px rgba(0, 0, 0, .5); } .ttl b { display: block; font-size: 19px; } .ttl span { opacity: .85; font-size: 15px; }
+.link { display: block; margin: 0 auto; min-height: 44px; padding: 0 16px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; color: #a3392a; }
+.soft-t.l { text-align: left; margin: 12px 0 6px; font-weight: 600; }
+.daily { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 16px; border-radius: 20px; background: var(--go); color: var(--ink); text-align: left; } .daily b { display: block; font-size: 17px; }
+.review { position: absolute; z-index: 14; left: 50%; bottom: calc(10px + var(--sb, 0px)); transform: translateX(-50%); width: min(calc(100% - 16px), 440px); padding: 14px; border-radius: 26px; background: var(--paper); color: var(--ink); display: grid; gap: 11px; }
+.review .top { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; text-align: center; min-height: 64px; } .review .t { margin: 0; font-size: 19px; font-weight: 700; text-align: center; } .review .s { margin: 2px 0 0; font-size: 15px; line-height: 1.3; }
+.review .scale { height: 12px; border-radius: 6px; background: #2b2029; overflow: hidden; } .review .scale i { display: block; height: 100%; background: #fff; box-shadow: inset 0 0 0 2px #2b2029; border-radius: 6px 0 0 6px; transition: width .3s; }
+.review .keys { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; font-size: 15px; } .review .keys span { margin-right: auto; } .review .keys button { min-height: 40px; padding: 0 13px; border-radius: 20px; font-weight: 600; background: rgba(43, 23, 18, .08); } .review .keys button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+@media (orientation: landscape) and (max-height: 480px) { .cards { grid-template-columns: 1fr 1fr; gap: 5px; } .cards button { min-height: 40px; padding: 4px; grid-auto-flow: column; align-items: center; gap: 6px; font-size: 13px; } .acts .pill { min-height: 42px; padding: 0 12px; font-size: 14px; } .review { left: 8px; transform: none; width: 228px; padding: 10px; bottom: 8px; border-radius: 20px; } .review .top { min-height: 0; } .review .s { font-size: 13px; } }
+.vs .cal { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 24px; background: var(--go); color: var(--ink); }

@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Flame, Settings, Users } from 'lucide-react';
+import { CalendarDays, Flame, Settings, Users } from 'lucide-react';
 import { COPY, Lang } from './engine/i18n';
 import { ClubProfile, Progress } from './engine/progression';
 import { RIVALS, rivalName } from './engine/rivals';
@@ -9,6 +9,7 @@ import { Snd } from './engine/sound';
 import { RakaIcon } from './components/RakaLogo';
 import { Zn } from './components/Zn';
 import { HubScene } from './scenes/HubScene';
+import { CHESS_DEF, CHESS_KEY, ChessKind, KIND_NAME } from './games/chess/config';
 import { DARTS_DEF, DARTS_KEY, MODE_NAME } from './games/darts/config';
 import type { ModeId } from './games/darts/dartsModes';
 import { Face } from './ui/Face';
@@ -19,6 +20,7 @@ const load = {
   darts: () => import('./games/darts/DartsGame'),
   chess: () => import('./games/chess/ChessGame'),
 };
+const ChessPuzzles = lazy(() => import('./games/chess/ChessPuzzles').then((m) => ({ default: m.ChessPuzzles })));
 const DartsGame = lazy(() => load.darts().then((m) => ({ default: m.DartsGame })));
 const ChessGame = lazy(() => load.chess().then((m) => ({ default: m.ChessGame })));
 
@@ -48,6 +50,7 @@ const Icon: React.FC<{ id: Id }> = ({ id }) => (
 interface Home {
   game: Id;
   mode: ModeId;
+  chess: ChessKind;
 }
 const HOME_KEY = 'raka-home-v4';
 
@@ -62,7 +65,7 @@ export default function App() {
     return 'sl';
   });
   const sl = lang === 'sl';
-  const [home, setHome] = useState<Home>(() => loadCfg<Home>(HOME_KEY, { game: 'darts', mode: 'ruleta' }));
+  const [home, setHome] = useState<Home>(() => loadCfg<Home>(HOME_KEY, { game: 'darts', mode: 'ruleta', chess: 'game' }));
   const [playing, setPlaying] = useState<Id | null>(null);
   const [settings, setSettings] = useState(false);
   const [snd, setSnd] = useState(() => Snd.isEnabled());
@@ -164,7 +167,7 @@ export default function App() {
     <div className="stage">
       {playing && (
         <Suspense fallback={null}>
-          {playing === 'chess' && <ChessGame lang={lang} friends={friends} onHome={back} />}
+          {playing === 'chess' && (home.chess === 'puzzles' && !friends ? <ChessPuzzles lang={lang} onHome={back} /> : <ChessGame lang={lang} friends={friends} onHome={back} />)}
           {playing === 'darts' && <DartsGame lang={lang} friends={friends} onExit={back} />}
         </Suspense>
       )}
@@ -216,13 +219,23 @@ export default function App() {
 
         <div className="pick">
           <h1>{NAME[g][sl ? 0 : 1]}</h1>
-          <div className="vs">
-            <Face f={rival.face} size={48} mood={allBeaten ? 'sad' : 'ok'} />
-            <span>
-              <b>{rivalName(rival, lang)}</b>
-              {allBeaten ? (sl ? 'Premagal si že vse. Hoče revanšo.' : 'You beat them all. Time for a rematch.') : sl ? rival.slT : rival.enT}
-            </span>
-          </div>
+          {g === 'chess' && home.chess === 'puzzles' ? (
+            <div className="vs">
+              <span className="cal"><CalendarDays size={26} /></span>
+              <span>
+                <b>{sl ? 'Dnevna uganka' : 'Daily puzzle'}</b>
+                {Progress.dailyDone() ? (sl ? 'Danes je rešena. Čaka te zbirka matov.' : 'Solved for today. The collection awaits.') : sl ? 'Danes te še čaka.' : 'Still waiting for you today.'}
+              </span>
+            </div>
+          ) : (
+            <div className="vs">
+              <Face f={rival.face} size={48} mood={allBeaten ? 'sad' : 'ok'} />
+              <span>
+                <b>{rivalName(rival, lang)}</b>
+                {allBeaten ? (sl ? 'Premagal si že vse. Hoče revanšo.' : 'You beat them all. Time for a rematch.') : sl ? rival.slT : rival.enT}
+              </span>
+            </div>
+          )}
           {g === 'darts' && (
             <Seg<ModeId>
               label={sl ? 'Način' : 'Mode'}
@@ -233,6 +246,19 @@ export default function App() {
                 setHome(next);
                 saveCfg(HOME_KEY, next);
                 saveCfg(DARTS_KEY, { ...loadCfg(DARTS_KEY, DARTS_DEF), mode, start: 301 });
+              }}
+            />
+          )}
+          {g === 'chess' && (
+            <Seg<ChessKind>
+              label={sl ? 'Način' : 'Mode'}
+              value={home.chess}
+              options={(['game', 'clock', 'magic', 'puzzles'] as ChessKind[]).map((m) => [m, KIND_NAME[m][sl ? 0 : 1]])}
+              onChange={(chess) => {
+                const next = { ...home, chess };
+                setHome(next);
+                saveCfg(HOME_KEY, next);
+                if (chess !== 'puzzles') saveCfg(CHESS_KEY, { ...loadCfg(CHESS_KEY, CHESS_DEF), kind: chess });
               }}
             />
           )}
@@ -269,7 +295,7 @@ export default function App() {
           <dl className="stats">
             <div><dd>{profile.gamesWon}</dd><dt>{sl ? 'zmag' : 'wins'}</dt></div>
             <div><dd>{profile.bestStreak}</dd><dt>{sl ? 'najdaljši niz' : 'best streak'}</dt></div>
-            <div><dd>{profile.xp}</dd><dt>XP</dt></div>
+            <div><dd>{profile.chessRating ?? 600}</dd><dt>{sl ? 'šahovski rejting' : 'chess rating'}</dt></div>
           </dl>
           <Big onClick={() => { tap(); setSettings(false); }}>{sl ? 'Končano' : 'Done'}</Big>
           <p className="soft-t" style={{ textAlign: 'center' }}>
