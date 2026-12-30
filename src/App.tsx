@@ -8,7 +8,7 @@ import { Snd } from './engine/sound';
 import { MODE_NAME } from './games/chess/config';
 import { Mode, NacinStran } from './games/chess/NacinStran';
 import { buzz, tap } from './ui/ui';
-import { Gumb, Ikona, Izbira, Medaljon, Naslov, Okno, Portrait, Stikalo, Stone } from './ui/kamen/Kamen';
+import { Gumb, Ikona, Izbira, IzbiraSloga, Medaljon, Naslov, Okno, Portrait, Stikalo, Stone } from './ui/kamen/Kamen';
 import domov from './ui/kamen/assets/domov.webp';
 import domovSiroko from './ui/kamen/assets/domov-siroko.webp';
 
@@ -161,6 +161,7 @@ export default function App() {
             </div>
             <Izbira label="Jezik / Language" value={lang} options={[['sl', 'Slovensko'], ['en', 'English']]} onChange={chooseLang} />
             <Stikalo title={L('Zvok in tresenje', 'Sound and vibration')} on={snd} onChange={(v) => { Snd.setEnabled(v); setSnd(v); }} />
+            <IzbiraSloga sl={sl} />
             <div className="stevila">
               <div data-pit="9"><b>{profile.chessRating ?? 600}</b><span>{L('rejting', 'rating')}</span></div>
               <div data-pit="9"><b>{profile.gamesWon}</b><span>{L('zmag', 'wins')}</span></div>

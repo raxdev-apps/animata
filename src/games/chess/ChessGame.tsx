@@ -6,7 +6,7 @@ import { Progress } from '../../engine/progression';
 import { RIVALS, rivalName, rivalShort } from '../../engine/rivals';
 import { Snd } from '../../engine/sound';
 import { buzz, Confetti, EndInfo, loadCfg, saveCfg, tap, useHint } from '../../ui/ui';
-import { Gumb, Ikona, Izbira, Medaljon, Naslov, Okno, Portrait, RIVAL_FACE, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kamen';
+import { Gumb, Ikona, Izbira, IzbiraSloga, Medaljon, Naslov, Okno, Portrait, RIVAL_FACE, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kamen';
 import { Level, RATING, uciStr } from './brain';
 import { applyMove, attacked, ChessMove, ChessState, GLYPH, inCheck, initialChess, insufficientMaterial, isW, kingSq, legalMoves, posKey } from './chessEngine';
 import { ChessCamPreset, ChessScene3D } from './ChessScene3D';
@@ -606,7 +606,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     return (
       <>
         <h2>{inCheck(x.s) ? L('Šah!', 'Check!') : ai ? (myTurn ? L('Tvoja poteza', 'Your move') : rivalShort(rival, lang)) : turn === 'w' ? L('Beli na potezi', 'White to move') : L('Črni na potezi', 'Black to move')}</h2>
-        {hint ? <p>{L('Dotakni se figure in nato polja. Figuro lahko tudi povlečeš.', 'Tap a piece, then a square. You can also drag it.')}</p> : m && m.p && m.p !== '.' && <p className="drugo">{L('Zadnja poteza: ', 'Last move: ')}{BIO[m.p.toLowerCase()].name[sl ? 0 : 1].toLowerCase()} <span style={{ whiteSpace: 'nowrap' }}>{at(m.f)}–{at(m.t)}</span></p>}
+        {hint && (!ai || myTurn) ? <p>{L('Dotakni se figure in nato polja. Figuro lahko tudi povlečeš.', 'Tap a piece, then a square. You can also drag it.')}</p> : m && m.p && m.p !== '.' && <p className="drugo">{L('Zadnja poteza: ', 'Last move: ')}{BIO[m.p.toLowerCase()].name[sl ? 0 : 1].toLowerCase()} <span style={{ whiteSpace: 'nowrap' }}>{at(m.f)}–{at(m.t)}</span></p>}
       </>
     );
   };
@@ -706,6 +706,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
               <Stikalo title={L('Filmski dvoboji', 'Cinematic duels')} text={L('kamera se spusti k udarcu', 'the camera drops in on each strike')} on={cfg.film !== false} onChange={(v) => live2({ film: v })} />
               <Stikalo title={L('Podatki o figuri', 'Piece details')} text={L('ob dotiku figure', 'when you tap a piece')} on={cfg.info !== false} onChange={(v) => live2({ info: v })} />
               <Stikalo title={L('Ogrožene figure', 'Pieces in danger')} text={L('oranžen obroč proti rivalu brez ure', 'orange ring versus a rival, no clock')} on={cfg.help} onChange={(v) => live2({ help: v })} />
+              <IzbiraSloga sl={sl} />
             </div>
           )}
           {tab === 'sound' && <Stikalo title={L('Zvok in tresenje', 'Sound and vibration')} on={snd} onChange={(v) => { Snd.setEnabled(v); setSnd(v); }} />}

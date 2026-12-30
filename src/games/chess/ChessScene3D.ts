@@ -4,7 +4,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Snd } from '../../engine/sound';
 import { createStudioRenderer, isSoftwareGl, scheduleNextFrame, StudioContext } from '../../engine/threeUtils';
 import { Army, Figure, Kind, loadArmy, partOf } from './army';
-import { buildCavern, caveLight, Cavern, WATER } from './cavern';
+import { buildCavern, caveLight, Cavern, RIM, WATER } from './cavern';
+import { carvedSigns } from './oznake';
 import { flinch, GAIT, restPose, settle, Stage, strike, stride, duck, vault } from './choreo';
 import { ChessMove, ChessState, inCheck, isW, kingSq, ROOKHOP } from './chessEngine';
 import { drawPiece } from './pieceArt';
@@ -204,35 +205,8 @@ export class ChessScene3D {
     this.tick();
   }
 
-  private coords = new THREE.Group();
-  /** a–h in 1–8 na okvirju, vedno obrnjeno k igralcu */
-  private drawCoords(): void {
-    if (!this.coords.children.length) {
-      for (let i = 0; i < 16; i++) {
-        const c = document.createElement('canvas');
-        c.width = c.height = 64;
-        const x = c.getContext('2d')!;
-        x.fillStyle = '#ffe2ad';
-        x.font = '700 46px Rubik, sans-serif';
-        x.textAlign = 'center';
-        x.textBaseline = 'middle';
-        x.fillText(i < 8 ? 'abcdefgh'[i] : String(i - 7), 32, 35);
-        const t = new THREE.CanvasTexture(c);
-        t.colorSpace = THREE.SRGBColorSpace;
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.36), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
-        m.rotation.order = 'YXZ';
-        m.rotation.x = -Math.PI / 2;
-        this.coords.add(m);
-      }
-      this.boardGroup.add(this.coords);
-    }
-    const k = this.flip ? -1 : 1;
-    this.coords.children.forEach((m, i) => {
-      if (i < 8) m.position.set(i - 3.5, 0.0, 4.42 * k);
-      else m.position.set(-4.42 * k, 0.0, 3.5 - (i - 8));
-      m.rotation.y = this.flip ? Math.PI : 0;
-    });
-  }
+  /** a–h in 1–8, vklesani v kamniti rob */
+  private signs = carvedSigns(RIM.mid, RIM.top);
 
   private sqWorld(sq: number): [number, number] {
     const c = sq & 7;
@@ -287,7 +261,8 @@ export class ChessScene3D {
     }
 
     this.last = state;
-    this.drawCoords();
+    if (!this.signs.group.parent) this.boardGroup.add(this.signs.group);
+    this.signs.face(flip);
     this.toppled = null;
     this.selected = selectedSq;
     // figure postavi na novo
@@ -545,11 +520,11 @@ export class ChessScene3D {
         : preset === 'overhead'
         ? new THREE.Vector3(0, 1, 0.012 * sign)
         : new THREE.Vector3(0.62 * sign, tall ? 0.95 : 0.66, 0.8 * sign);
-    const e = 4.35;
+    const e = RIM.out; // z vklesanimi oznakami vred
     const pts: THREE.Vector3[] = [];
     for (const x of [-e, e]) for (const z of [-e, e]) pts.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.86, flat ? 0 : 1.75, z * 0.86));
     const low = h < 500;
-    const ins = tall ? { t: 88, r: 6, b: Math.max(150, this.bottom), l: 6 } : low ? { t: 56, r: 12, b: 6, l: 236 } : { t: 78, r: 20, b: Math.max(96, this.bottom), l: 20 };
+    const ins = tall ? { t: 88, r: 6, b: Math.max(150, this.bottom), l: 6 } : low ? { t: 56, r: 64, b: 6, l: 236 } : { t: 78, r: 20, b: Math.max(96, this.bottom), l: flat ? 20 : 170 };
     const g = fitView(pts, new THREE.Vector3(0, 0.1, 0), dir, this.camera.fov, w, h, ins);
     this.camGoalPos.copy(g.pos);
     this.camGoalTarget.copy(g.look);

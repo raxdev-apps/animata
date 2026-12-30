@@ -14,6 +14,8 @@ import { bytes, photo } from './army';
 
 const S = 1 / 1.62;
 export const WATER = -1 * S;
+/** kamniti rob okoli polj: sredina, zunanji rob in vrh */
+export const RIM = { mid: 4.27, out: 4.52, top: 0.012 };
 
 /** Odsevi jame na kamnu. */
 export async function caveLight(renderer: THREE.WebGLRenderer): Promise<THREE.Texture> {
@@ -255,18 +257,18 @@ export function buildCavern(shadow: boolean): Cavern {
   // rob in stopnice do vode
   const edge: THREE.BufferGeometry[] = [];
   const steps: THREE.BufferGeometry[] = [];
-  const e = 4.32;
   let s = 100;
-  for (let i = 0; i < 12; i++) {
-    const w = (e * 2 + 0.6) / 12;
-    const p = -e - 0.3 + w * (i + 0.5);
-    for (const k of [-1, 1]) {
-      edge.push(box(w - 0.014, 0.34, 0.6, p, 0.012, k * e, 0.42, s++));
-      if (i > 0 && i < 11) edge.push(box(0.6, 0.34, w - 0.014, k * e, 0.012, p, 0.42, s++));
+  // en kamen na vrsto in linijo, da ima vsaka oznaka svojega
+  const e = RIM.mid;
+  const d = (RIM.out - e) * 2;
+  for (const k of [-1, 1]) {
+    for (let i = 0; i < 8; i++) {
+      edge.push(box(0.986, 0.34, d, i - 3.5, RIM.top, k * e, 0.42, s++), box(d, 0.34, 0.986, k * e, RIM.top, i - 3.5, 0.42, s++));
     }
+    for (const j of [-1, 1]) edge.push(box(d + 0.006, 0.34, d + 0.006, k * e, RIM.top, j * e, 0.42, s++));
   }
   for (let i = 0; i < 3; i++) {
-    const q = 4.62 + 0.34 * (i + 1);
+    const q = RIM.out + 0.01 + 0.34 * (i + 1);
     const y = -0.17 - i * 0.17;
     const n = 7 + i;
     const w = (q * 2) / n;
@@ -276,7 +278,7 @@ export function buildCavern(shadow: boolean): Cavern {
         steps.push(box(0.42, 0.3, w - 0.012, k * (q - 0.21), y, -q + w * (j + 0.5), 0.3, s++, 0.03));
       }
   }
-  add(edge, slab(plosca, marmorNor, new THREE.Color(0.36, 0.32, 0.25), 0.6, 0.6));
+  add(edge, slab(plosca, marmorNor, new THREE.Color(0.2, 0.175, 0.145), 0.5, 0.6)); // temnejši, da zlate oznake izstopijo
   add(steps, slab(plosca, marmorNor, new THREE.Color(0.26, 0.23, 0.18), 0.75, 0.8));
 
   // ognjišča v kotih
