@@ -70,6 +70,32 @@ class SoundEngine {
     return this.enabled && !!this.ctx && !!this.master;
   }
 
+  /** posnetek govora v obliko za predvajanje */
+  public decode(data: ArrayBuffer): Promise<AudioBuffer | null> {
+    this.init();
+    const c = this.ctx;
+    return c ? new Promise((ok) => void c.decodeAudioData(data, ok, () => ok(null))) : Promise.resolve(null);
+  }
+  /** del posnetka čez toliko sekund; vrne ukaz za tišino */
+  public clip(buf: AudioBuffer, from: number, dur: number, after = 0): () => void {
+    this.init();
+    if (!this.ctx || !this.master) return () => undefined;
+    const s = this.ctx.createBufferSource();
+    const g = this.ctx.createGain();
+    g.gain.value = 1.5;
+    s.buffer = buf;
+    s.connect(g);
+    g.connect(this.master);
+    s.start(this.ctx.currentTime + after + 0.02, from, dur);
+    return () => {
+      try {
+        s.stop();
+      } catch {
+        // že utihnil
+      }
+    };
+  }
+
   public voice(
     freq: number,
     t: number,

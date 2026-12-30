@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowLeftRight, MoveUpRight, Shield, Snowflake, Swords, Users } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, Crown, MoveUpRight, Shield, Snowflake, Swords, Users } from 'lucide-react';
 import { Lang } from '../../engine/i18n';
 import { RIVALS, rivalShort } from '../../engine/rivals';
 import { firstUnbeaten, saveCfg } from '../../ui/ui';
 import { Gumb, Ikona, Izbira, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kamen';
 import type { Level } from './brain';
+import { SpoznajFigure, StikaloGlasu } from './glas/Glas';
 import { CHESS_KEY, ChessConfig, KIND_NAME, loadChess, MODE_NAME, unfinished } from './config';
 
 export type Mode = 'plain' | 'magic' | 'army';
@@ -44,8 +45,10 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
     saveCfg(CHESS_KEY, { ...cfg, vs: friends ? 'friends' : 'ai' });
     onPlay(friends);
   };
+  const [meet, setMeet] = useState(false);
   const rows = mode === 'magic' ? RUNES : STEPS[mode];
   return (
+    <>
     <div className="stran">
       <div className="vrsta">
         <Ikona label={L('Nazaj', 'Back')} onClick={onBack}><ArrowLeft size={25} /></Ikona>
@@ -62,6 +65,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
             </li>
           ))}
         </ul>
+        {mode !== 'army' && <Gumb icon={<Crown size={21} />} onClick={() => setMeet(true)}>{L('Spoznaj figure', 'Meet the pieces')}</Gumb>}
       </Stone>
       {mode !== 'army' && (
         <>
@@ -72,6 +76,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
             {cfg.kind === 'clock' && <Izbira label={L('Minute', 'Minutes')} value={cfg.mins} options={[[3, '3 min'], [5, '5 min'], [10, '10 min']]} onChange={(mins) => set({ mins })} />}
             <Izbira label={L('Tvoje figure', 'Your pieces')} value={cfg.side} options={[['w', L('Bele', 'White')], ['b', L('Črne', 'Black')]]} onChange={(side) => set({ side })} />
             <Stikalo title={L('Filmski dvoboji', 'Cinematic duels')} text={L('kamera se spusti k udarcu', 'the camera drops in on each strike')} on={cfg.film !== false} onChange={(film) => set({ film })} />
+            <StikaloGlasu lang={lang} on={!!cfg.voice} onChange={(voice) => { set({ voice }); saveCfg(CHESS_KEY, { ...loadChess(), voice }); }} />
           </Stone>
           <div className="igraj">
             {old && <Gumb className="nadaljuj" onClick={() => onPlay(old.vs === 'friends', true)}>{old.vs === 'friends' ? L('Nadaljuj partijo v dvoje', 'Resume two-player game') : `${L('Nadaljuj partijo:', 'Resume:')} ${rivalShort(RIVALS.chess[old.lvl - 1], lang)}`}</Gumb>}
@@ -81,5 +86,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
         </>
       )}
     </div>
+    {meet && <SpoznajFigure lang={lang} side={cfg.side === 'w' ? 'w' : 'k'} onClose={() => setMeet(false)} />}
+    </>
   );
 };

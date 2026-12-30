@@ -19,10 +19,14 @@ export interface ChessConfig {
   info: boolean;
   /** mala šahovnica ob 3D pogledu */
   mini: boolean;
+  /** igra posluša glasovne ukaze */
+  voice: boolean;
+  /** ob glasovni igri pove nasprotnikove poteze */
+  talk: boolean;
 }
 export const CHESS_KEY = 'raka-chess-v4';
 export const CHESS_SAVE = 'raka-chess-save';
-export const CHESS_DEF: ChessConfig = { kind: 'game', magic: false, vs: 'ai', lvl: 1, side: 'w', mins: 5, help: true, film: true, info: true, mini: true };
+export const CHESS_DEF: ChessConfig = { kind: 'game', magic: false, vs: 'ai', lvl: 1, side: 'w', mins: 5, help: true, film: true, info: true, mini: true, voice: false, talk: true };
 /** Prej je bil Čarobni šah svoj način, zdaj so dodatki stikalo pri vsaki partiji. */
 export function tidy(c: ChessConfig): ChessConfig {
   return (c.kind as string) === 'magic' ? { ...c, kind: 'game', magic: true } : c;

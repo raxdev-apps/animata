@@ -5,7 +5,7 @@ import { Rival, rivalName, rivalShort } from '../../engine/rivals';
 import { Progress } from '../../engine/progression';
 import { buzz, tap } from '../ui';
 import { chisel, klesarReady, Look, PAD, Pit } from './klesar';
-import { setSlog, slog, SLOGI, useSlog } from './slog';
+import { VKLESANO } from './slog';
 import './pisave.css';
 import './kamen.css';
 
@@ -99,7 +99,7 @@ export function Stone<T extends 'div' | 'button' | 'span' | 'h1' = 'div'>({ as, 
     const c = cv.current;
     if (!el || !c || !el.offsetWidth) return;
     const { look: lk, r: rad, seed: sd } = args.current;
-    if (slog() !== 'kamen' && lk !== 'gold') {
+    if (!VKLESANO && lk !== 'gold') {
       if (key.current) c.width = c.height = 1;
       key.current = '';
       el.classList.remove('cut');
@@ -133,7 +133,6 @@ export function Stone<T extends 'div' | 'button' | 'span' | 'h1' = 'div'>({ as, 
     o.observe(ref.current!);
     return () => o.disconnect();
   }, []);
-  useSlog(); // ob menjavi videza se nariše znova
   const Tag = (as || 'div') as React.ElementType;
   return (
     <Tag ref={ref} className={`st ${look} ${className}`} {...p}>
@@ -219,14 +218,3 @@ export const Okno: React.FC<{ label: string; onClose?: () => void; className?: s
 };
 export const Naslov: React.FC<{ children: string; className?: string }> = ({ children, className = '' }) => <Stone as="h1" look="gold" className={`naslov ${className}`} seed={3} style={{ ['--n' as string]: Math.max(6, children.length) }}><span>{children}</span></Stone>;
 
-/** Samo v preizkusni različici: primerjava videzov v živo. */
-export const IzbiraSloga: React.FC<{ sl: boolean }> = ({ sl }) => {
-  const v = useSlog();
-  if (!import.meta.env.VITE_TEST) return null;
-  return (
-    <div className="niz">
-      <b className="mali">{sl ? 'Preizkus: videz gumbov' : 'Test: button look'}</b>
-      <Izbira label={sl ? 'Videz gumbov' : 'Button look'} value={v} options={SLOGI.map(([k, a, b]) => [k, sl ? a : b])} onChange={setSlog} />
-    </div>
-  );
-};
