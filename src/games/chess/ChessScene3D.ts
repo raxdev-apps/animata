@@ -495,7 +495,6 @@ export class ChessScene3D {
       this.shards.push({ mesh: m, v: new THREE.Vector3(dir.x * 2 + (Math.random() - 0.5) * 5, 1 + Math.random() * 3.4, dir.z * 2 + (Math.random() - 0.5) * 5), w: new THREE.Vector3(8, 5, 9), size: 0.02, life: 1.6 + Math.random() * 0.8, rest: false });
     }
     this.stageFx.dust(x, z, 22, 1.7);
-    this.stageFx.flash(x, 0.03, z, 0x2c2218, 7);
     this.shake = 0.42 * force;
     this.hitstop = 0.06;
     this.slow = this.pace < 1 ? 0 : 0.55;
