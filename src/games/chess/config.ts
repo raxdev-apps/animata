@@ -10,10 +10,12 @@ export interface ChessConfig {
   mins: 3 | 5 | 10;
   /** označi moje ogrožene figure */
   help: boolean;
+  /** filmski dvoboji s kamero ali hitre poteze */
+  film: boolean;
 }
 export const CHESS_KEY = 'raka-chess-v4';
 export const CHESS_SAVE = 'raka-chess-save';
-export const CHESS_DEF: ChessConfig = { kind: 'game', vs: 'ai', lvl: 1, side: 'w', mins: 5, help: true };
+export const CHESS_DEF: ChessConfig = { kind: 'game', vs: 'ai', lvl: 1, side: 'w', mins: 5, help: true, film: true };
 export const KIND_NAME: Record<ChessKind, [string, string]> = {
   game: ['Partija', 'Game'],
   clock: ['Na uro', 'Timed'],

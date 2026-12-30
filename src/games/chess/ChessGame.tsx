@@ -183,7 +183,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
     scene.current?.setArrows([]);
     scene.current?.updateMarkers(x.s, -1, [], x.last);
     render();
-    scene.current!.pace = c.current.kind === 'clock' ? 0.45 : 1;
+    scene.current!.pace = c.current.kind === 'clock' || c.current.film === false ? 0.45 : 1;
     scene.current?.animateMove(x.s, m, (mv) => {
       if (my !== token.current) return;
       push(uciStr({ f: mv.f, t: mv.t, promo: mv.promo }));
@@ -409,6 +409,9 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
       const { s } = g.current;
       return !busy.current && !over.current && !act.current && human(s.t) && s.b[sq] !== '.' && isW(s.b[sq]) === (s.t === 'w') && s.fz !== sq;
     };
+    // samo za samodejne preizkuse na lokalnem strežniku
+    if (location.hostname === 'localhost') Object.assign(window, { __raka: (f: number, t: number) => { clickRef.current(f); clickRef.current(t); }, __rakaXY: (sq: number) => sc.screenOf(sq) });
+    sc.canMove = (sq) => sc.canGrab(sq) && options().some((m) => m.f === sq);
     sc.isTarget = (sq) => selMoves.current.some((m) => m.t === sq);
     sc.applyCameraPreset(view, false);
     let saved: { cfg: ChessConfig; g: Game } | null = null;
@@ -601,7 +604,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
       )}
 
       {menu && (
-        <MatchSheet lang={lang} title={sl ? 'Šah' : 'Chess'} changed={JSON.stringify({ ...draft, help: 0 }) !== JSON.stringify({ ...cfg, help: 0 })} onClose={() => { if (draft.help !== cfg.help) { const n = { ...cfg, help: draft.help }; c.current = n; setCfg(n); saveCfg(CHESS_KEY, n); marks(); } setMenu(false); }} onStart={() => begin(draft)} onHome={onHome}>
+        <MatchSheet lang={lang} title={sl ? 'Šah' : 'Chess'} changed={JSON.stringify({ ...draft, help: 0, film: 0 }) !== JSON.stringify({ ...cfg, help: 0, film: 0 })} onClose={() => { if (draft.help !== cfg.help || draft.film !== cfg.film) { const n = { ...cfg, help: draft.help, film: draft.film }; c.current = n; setCfg(n); saveCfg(CHESS_KEY, n); marks(); } setMenu(false); }} onStart={() => begin(draft)} onHome={onHome}>
           <Seg label={L('S kom', 'With whom')} value={draft.vs} options={[['ai', L('Proti rivalu', 'Versus rival')], ['friends', L('V dvoje', 'Two players')]]} onChange={(vs) => setDraft({ ...draft, vs })} />
           {draft.vs === 'ai' && <RivalPick lang={lang} list={RIVALS.chess} value={draft.lvl - 1} onChange={(i) => setDraft({ ...draft, lvl: (i + 1) as Level })} />}
           <div>
@@ -609,16 +612,21 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
             <p className="says">{KIND_SAY[draft.kind][sl ? 0 : 1]}</p>
           </div>
           {draft.kind === 'clock' && <Seg label={L('Čas', 'Time')} value={draft.mins} options={[[3, '3 min'], [5, '5 min'], [10, '10 min']]} onChange={(mins) => setDraft({ ...draft, mins })} />}
-          {draft.vs === 'ai' && (
+          {(
             <details className="more">
               <summary>{L('Več nastavitev', 'More settings')}</summary>
               <div>
-                <Field label={L('Tvoje figure', 'Your pieces')}>
+                {draft.kind !== 'clock' && (
+                  <Field label={L('Dvoboji', 'Duels')}>
+                    <Seg label={L('Dvoboji', 'Duels')} value={draft.film === false ? 0 : 1} options={[[1, L('Filmski', 'Cinematic')], [0, L('Hitri', 'Quick')]]} onChange={(v) => setDraft({ ...draft, film: !!v })} />
+                  </Field>
+                )}
+                {draft.vs === 'ai' && <><Field label={L('Tvoje figure', 'Your pieces')}>
                   <Seg label={L('Figure', 'Pieces')} value={draft.side} options={[['w', L('Bele', 'White')], ['b', L('Črne', 'Black')]]} onChange={(side) => setDraft({ ...draft, side })} />
                 </Field>
                 <Field label={L('Ogrožene figure', 'Pieces in danger')}>
                   <Seg label={L('Ogrožene figure', 'Pieces in danger')} value={draft.help ? 1 : 0} options={[[1, L('Označi', 'Show')], [0, L('Ne označi', 'Hide')]]} onChange={(v) => setDraft({ ...draft, help: !!v })} />
-                </Field>
+                </Field></>}
               </div>
             </details>
           )}

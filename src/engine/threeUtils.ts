@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export const isSoftwareGl: boolean = (() => {
   try {
+    if (localStorage.getItem('raka-hq')) return false; // preverjanje polne kakovosti
     const gl = document.createElement('canvas').getContext('webgl2');
     if (!gl) return true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');

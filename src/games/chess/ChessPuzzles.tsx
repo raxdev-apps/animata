@@ -183,6 +183,7 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     const sc = new ChessScene3D(mount.current, (sq) => clickRef.current(sq));
     scene.current = sc;
     sc.canGrab = (sq) => !busy.current && s.current.b[sq] !== '.' && isW(s.current.b[sq]) === (s.current.t === 'w');
+    sc.canMove = (sq) => sc.canGrab(sq) && legalMoves(s.current).some((m) => m.f === sq);
     sc.isTarget = (sq) => mv.current.some((m) => m.t === sq);
     sc.applyCameraPreset(view, false);
     load(idx);

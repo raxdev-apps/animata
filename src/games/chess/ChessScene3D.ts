@@ -2,38 +2,69 @@ import * as THREE from 'three';
 import { applyOffset, fitView } from '../../engine/fitCamera';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Snd } from '../../engine/sound';
-import {
-  createMarbleTexture,
-  createStudioRenderer,
-  createWalnutTexture,
-  isSoftwareGl,
-  scheduleNextFrame,
-  StudioContext,
-} from '../../engine/threeUtils';
+import { createStudioRenderer, isSoftwareGl, scheduleNextFrame, StudioContext } from '../../engine/threeUtils';
+import { Army, Figure, Kind, loadArmy, partOf } from './army';
+import { buildCavern, caveLight, Cavern, WATER } from './cavern';
+import { flinch, GAIT, restPose, settle, Stage, strike, stride } from './choreo';
 import { ChessMove, ChessState, inCheck, isW, kingSq, ROOKHOP } from './chessEngine';
 import { drawPiece } from './pieceArt';
 
-interface ActiveAnim {
-  move: ChessMove;
-  movers: { mesh: THREE.Group; from: number; to: number; jump: boolean }[];
-  victimSq: number;
-  victimMesh: THREE.Group | null;
-  victimWhite: boolean;
-  t0: number;
-  dur: number;
-  struck: boolean;
-  quick: boolean;
-  p0: THREE.Vector3;
+interface Runner {
+  fig: THREE.Object3D;
+  from: number;
+  to: number;
 }
-
+/** Poteza v teku: hoja, zamah, udarec, umiritev. */
+interface Act {
+  move: ChessMove;
+  runners: Runner[];
+  victimSq: number;
+  victim: THREE.Object3D | null;
+  quick: boolean;
+  t: number;
+  u: number;
+  stage: 'turn' | 'walk' | 'wind' | 'after';
+  dir: THREE.Vector3;
+  home: THREE.Vector3;
+  p0: THREE.Vector3;
+  pose?: Parameters<typeof settle>[2];
+}
 interface Shard {
   mesh: THREE.Mesh;
-  vx: number;
-  vy: number;
-  vz: number;
-  rx: number;
-  ry: number;
+  v: THREE.Vector3;
+  w: THREE.Vector3;
+  size: number;
   life: number;
+  rest: boolean;
+}
+interface Puff {
+  s: THREE.Sprite;
+  v: THREE.Vector3;
+  t: number;
+  max: number;
+  size: number;
+}
+
+const TMP = new THREE.Vector3();
+const TMP2 = new THREE.Vector3();
+const CRUMB = new THREE.DodecahedronGeometry(1, 0);
+function softDot(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d')!;
+  for (let i = 0; i < 26; i++) {
+    const a = Math.random() * 6.28;
+    const d = Math.random() * 30;
+    const r = 16 + Math.random() * 22;
+    const px = 64 + Math.cos(a) * d;
+    const py = 64 + Math.sin(a) * d;
+    const g = x.createRadialGradient(px, py, 0, px, py, r);
+    g.addColorStop(0, 'rgba(255,255,255,.2)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 128, 128);
+  }
+  return new THREE.CanvasTexture(c);
 }
 
 export type ChessCamPreset = 'classic' | 'overhead' | 'dramatic';
@@ -50,24 +81,24 @@ export class ChessScene3D {
   private markerGroup = new THREE.Group();
   private fxGroup = new THREE.Group();
 
-  private tileMeshes: THREE.Mesh[] = [];
-  private pieceMeshes: (THREE.Group | null)[] = Array(64).fill(null);
-
-  private ivoryMat: THREE.MeshPhysicalMaterial;
-  private obsidianMat: THREE.MeshPhysicalMaterial;
-  private goldMat: THREE.MeshStandardMaterial;
-  private bronzeMat: THREE.MeshStandardMaterial;
-  private shardGeo = new THREE.DodecahedronGeometry(0.11, 0);
-
-  private braziers: THREE.PointLight[] = [];
-  private emberInst: THREE.InstancedMesh;
-  private embers: { x: number; y: number; z: number; vy: number; ph: number; baseX: number; baseZ: number }[] = [];
-  private dummy = new THREE.Object3D();
-
+  private pieceMeshes: (THREE.Object3D | null)[] = Array(64).fill(null);
+  private army: Army | null = null;
+  private cavern: Cavern;
   private shards: Shard[] = [];
-  private shockwave: { mesh: THREE.Mesh; life: number } | null = null;
-  private anim: ActiveAnim | null = null;
+  private puffs: Puff[] = [];
+  private puffTex = softDot();
+  private glints: { mesh: THREE.Mesh; life: number }[] = [];
+  private anim: Act | null = null;
   private onAnimDone: ((m: ChessMove) => void) | null = null;
+  private clock = 0;
+  private selected = -1;
+  /** kamera se ob jemanju za hip približa dogajanju */
+  private cine = 0;
+  private cineAt = new THREE.Vector3();
+  private cineDir = new THREE.Vector3(0, 0, -1);
+  /** upočasnitev v trenutku udarca */
+  private slow = 0;
+  public onReady: () => void = () => {};
 
   private flip = false;
   private hoveredSq = -1;
@@ -78,6 +109,7 @@ export class ChessScene3D {
   private camGoalPos = new THREE.Vector3(0, 9.8, 10.6);
   private camGoalTarget = new THREE.Vector3(0, 0.2, 0.2);
   private camTransitioning = false;
+  private fill!: THREE.DirectionalLight;
 
   private active = true;
   private frameId = 0;
@@ -88,7 +120,7 @@ export class ChessScene3D {
 
   constructor(private container: HTMLElement, onSquareClick: (sq: number) => void) {
     this.onSquareClick = onSquareClick;
-    this.studio = createStudioRenderer(container, 0x3a2522, 0.016);
+    this.studio = createStudioRenderer(container, 0x0d0a09, 0);
     const { scene, renderer } = this.studio;
 
     const w = Math.max(1, container.clientWidth);
@@ -99,7 +131,7 @@ export class ChessScene3D {
     this.controls = new OrbitControls(this.camera, renderer.domElement);
     this.controls.enableDamping = !isSoftwareGl;
     this.controls.dampingFactor = 0.06;
-    this.controls.maxPolarAngle = Math.PI * 0.46;
+    this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.minPolarAngle = 0.01;
     this.controls.minDistance = 6.5;
     this.controls.maxDistance = 20;
@@ -109,88 +141,43 @@ export class ChessScene3D {
       this.camTransitioning = false;
     });
 
-    // Warm Golden Hall lighting
-    const hemi = new THREE.HemisphereLight(0xd2def5, 0x3b2416, 0.72);
-    scene.add(hemi);
-
-    const key = new THREE.DirectionalLight(0xffe1b5, 2.2);
-    key.position.set(8, 15, 9);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    const d = 7.5;
-    key.shadow.camera.left = -d;
-    key.shadow.camera.right = d;
-    key.shadow.camera.top = d;
-    key.shadow.camera.bottom = -d;
-    key.shadow.camera.near = 2;
-    key.shadow.camera.far = 35;
-    key.shadow.bias = -0.0005;
-    key.shadow.normalBias = 0.02;
-    scene.add(key);
-
-    const rim = new THREE.DirectionalLight(0xffa756, 0.95);
-    rim.position.set(-9, 7, -8);
-    scene.add(rim);
-
-    // Materials
-    const ivoryTex = createMarbleTexture(renderer, 'ivory');
-    const walnutTex = createWalnutTexture(renderer, 0);
-
-    this.ivoryMat = new THREE.MeshPhysicalMaterial({
-      map: ivoryTex,
-      color: 0xfbf5e8,
-      roughness: 0.24,
-      metalness: 0.04,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.25,
+    // mesečina skozi strop, topla svetloba ognjev in odsevi jame
+    scene.environmentIntensity = 0.35;
+    void caveLight(renderer).then((env) => {
+      if (!this.active) return env.dispose();
+      scene.environment = env;
+      scene.environmentIntensity = 0.8;
     });
-    this.obsidianMat = new THREE.MeshPhysicalMaterial({
-      color: 0x2a2430,
-      roughness: 0.34,
-      metalness: 0.08,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.18,
-    });
-    this.goldMat = new THREE.MeshStandardMaterial({
-      color: 0xe8b95b,
-      roughness: 0.22,
-      metalness: 0.88,
-    });
-    this.bronzeMat = new THREE.MeshStandardMaterial({
-      color: 0xc98a4b,
-      roughness: 0.28,
-      metalness: 0.82,
-    });
-
-    this.buildBoard(walnutTex);
-    scene.add(this.boardGroup);
-    scene.add(this.pieceGroup, this.arrows, this.magic);
-    scene.add(this.markerGroup);
-    scene.add(this.fxGroup);
-
-    // Rising embers from the two far braziers
-    const emberCount = 26;
-    const emberGeo = new THREE.SphereGeometry(0.04, 6, 6);
-    const emberMat = new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.82 });
-    this.emberInst = new THREE.InstancedMesh(emberGeo, emberMat, emberCount);
-    this.emberInst.frustumCulled = false;
-    const corners = [
-      [-5.1, -5.1],
-      [5.1, -5.1],
-    ];
-    for (let i = 0; i < emberCount; i++) {
-      const [bx, bz] = corners[i % 2];
-      this.embers.push({
-        baseX: bx,
-        baseZ: bz,
-        x: bx,
-        y: 0.9 + Math.random() * 2.6,
-        z: bz,
-        vy: 0.45 + Math.random() * 0.55,
-        ph: Math.random() * Math.PI * 2,
-      });
+    const key = new THREE.DirectionalLight(0xd6e4ff, 3.1);
+    key.position.set(4.5, 14, -3.2);
+    if (!isSoftwareGl) {
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      const c = key.shadow.camera;
+      c.left = c.bottom = -6.6;
+      c.right = c.top = 6.6;
+      c.near = 4;
+      c.far = 26;
+      key.shadow.bias = -0.0004;
+      key.shadow.normalBias = 0.025;
+      key.shadow.radius = 3;
     }
-    scene.add(this.emberInst);
+    this.fill = new THREE.DirectionalLight(0xffcf9e, 0.8);
+    this.fill.position.set(-3, 6, 9);
+    scene.add(key, this.fill);
+
+    this.cavern = buildCavern(!isSoftwareGl);
+    this.boardGroup.add(this.cavern.group);
+    scene.add(this.boardGroup, this.pieceGroup, this.arrows, this.magic, this.markerGroup, this.fxGroup);
+
+    container.classList.add('opening');
+    void loadArmy(!isSoftwareGl).then((a) => {
+      container.classList.remove('opening');
+      if (!this.active) return;
+      this.army = a;
+      if (this.last) this.syncBoard(this.last, -1, [], null, this.flip);
+      this.onReady();
+    });
 
     this.ro = new ResizeObserver(() => this.onResize());
     this.ro.observe(container);
@@ -203,94 +190,6 @@ export class ChessScene3D {
     el.addEventListener('pointermove', this.onPointerMove);
 
     this.tick();
-  }
-
-  private buildBoard(
-    walnutTex: THREE.CanvasTexture
-  ): void {
-    // Table surface beneath the board
-    const floor = new THREE.Mesh(
-      new THREE.CylinderGeometry(60, 60, 0.5, 48),
-      new THREE.MeshStandardMaterial({ color: 0x3f2a26, roughness: 0.9, metalness: 0.05 })
-    );
-    floor.position.y = -0.82;
-    floor.receiveShadow = true;
-    this.boardGroup.add(floor);
-
-    // Carved Walnut Outer Plinth Frame
-    const frameMat = new THREE.MeshStandardMaterial({ map: walnutTex, roughness: 0.36, metalness: 0.08 });
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.58, 9.6), frameMat);
-    plinth.position.y = -0.32;
-    plinth.receiveShadow = true;
-    plinth.castShadow = true;
-    this.boardGroup.add(plinth);
-
-    // Beveled brass rim inlay around the 8x8 playing field
-    const trimGeoH = new THREE.BoxGeometry(8.22, 0.06, 0.1);
-    const trimGeoV = new THREE.BoxGeometry(0.1, 0.06, 8.22);
-    [-4.06, 4.06].forEach((z) => {
-      const m = new THREE.Mesh(trimGeoH, this.goldMat);
-      m.position.set(0, 0.0, z);
-      this.boardGroup.add(m);
-    });
-    [-4.06, 4.06].forEach((x) => {
-      const m = new THREE.Mesh(trimGeoV, this.goldMat);
-      m.position.set(x, 0.0, 0);
-      this.boardGroup.add(m);
-    });
-
-    // 4 Corner Warm Braziers (3-part composite torches)
-    const brazierCoords = [
-      [-5.1, -5.1],
-      [5.1, -5.1],
-    ];
-    for (const [bx, bz] of brazierCoords) {
-      const g = new THREE.Group();
-      const stand = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.16, 0.28, 0.9, 12),
-        new THREE.MeshStandardMaterial({ color: 0x261f1d, roughness: 0.5, metalness: 0.65 })
-      );
-      stand.position.y = 0.0;
-      g.add(stand);
-
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.18, 0.24, 16), this.bronzeMat);
-      bowl.position.y = 0.56;
-      g.add(bowl);
-
-      const core = new THREE.Mesh(
-        new THREE.SphereGeometry(0.2, 12, 12),
-        new THREE.MeshBasicMaterial({ color: 0xffa438 })
-      );
-      core.scale.set(1, 0.65, 1);
-      core.position.y = 0.68;
-      g.add(core);
-
-      g.position.set(bx, -0.1, bz);
-      this.boardGroup.add(g);
-
-      const light = new THREE.PointLight(0xff9d3b, 1.8, 12, 1.8);
-      light.position.set(bx, 1.0, bz);
-      this.boardGroup.add(light);
-      this.braziers.push(light);
-    }
-
-    // 64 Honed Marble Tiles
-    const tileGeo = new THREE.BoxGeometry(0.985, 0.08, 0.985);
-    const lightTileMat = new THREE.MeshStandardMaterial({ color: 0xcda671, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 });
-    const darkTileMat = new THREE.MeshStandardMaterial({ color: 0x84492d, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 });
-
-    for (let sq = 0; sq < 64; sq++) {
-      const r = sq >> 3;
-      const c = sq & 7;
-      const isLight = (r + c) % 2 === 1;
-      const tile = new THREE.Mesh(tileGeo, isLight ? lightTileMat : darkTileMat);
-      const [wx, wz] = this.sqWorld(sq);
-      tile.position.set(wx, -0.04, wz);
-      tile.receiveShadow = true;
-      tile.userData.sq = sq;
-      this.boardGroup.add(tile);
-      this.tileMeshes.push(tile);
-    }
   }
 
   private coords = new THREE.Group();
@@ -329,16 +228,23 @@ export class ChessScene3D {
     return [c - 3.5, 3.5 - r];
   }
 
-  private models: Record<string, THREE.Group> = {};
+  private tokens: Record<string, THREE.Group> = {};
   private flat = false;
 
-  /** Figura je kopija predloge, zato se geometrija ne kopiči. */
-  private createPieceMesh(piece: string): THREE.Group {
-    const key = (this.flat ? 'f' : 's') + piece;
-    const tpl = (this.models[key] ??= this.flat ? this.buildToken(piece) : this.buildPiece(piece));
-    const g = tpl.clone();
-    if (this.flat) g.rotation.y = this.flip ? Math.PI : 0;
-    return g;
+  private createPieceMesh(piece: string): THREE.Object3D | null {
+    if (this.flat) {
+      const g = (this.tokens[piece] ??= this.buildToken(piece)).clone();
+      g.rotation.y = this.flip ? Math.PI : 0;
+      return g;
+    }
+    if (!this.army) return null;
+    const f = this.army.make(piece);
+    f.rotation.y = this.facing(isW(piece));
+    return f;
+  }
+  /** beli gledajo proti črnim in obratno */
+  private facing(white: boolean): number {
+    return white ? Math.PI : 0;
   }
 
   /** Pogled od zgoraj: jasne ploščate figure kot v šahovski knjigi. */
@@ -352,181 +258,6 @@ export class ChessScene3D {
     m.position.y = 0.05;
     m.renderOrder = 3;
     g.add(m);
-    return g;
-  }
-
-  private buildPiece(piece: string): THREE.Group {
-    const white = isW(piece);
-    const type = piece.toLowerCase();
-    const bodyMat = white ? this.ivoryMat : this.obsidianMat;
-    const trimMat = white ? this.goldMat : this.bronzeMat;
-    const g = new THREE.Group();
-
-    const addLathe = (pts: [number, number][]) => {
-      const vecs = pts.map(([r, y]) => new THREE.Vector2(r, y));
-      const m = new THREE.Mesh(new THREE.LatheGeometry(vecs, 24), bodyMat);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      g.add(m);
-    };
-
-    const addRing = (radius: number, y: number, tube = 0.025) => {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 10, 24), trimMat);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = y;
-      g.add(ring);
-    };
-
-    // Base trim ring on every piece
-    addRing(0.35, 0.06, 0.022);
-
-    if (type === 'p') {
-      addLathe([
-        [0, 0],
-        [0.35, 0],
-        [0.34, 0.12],
-        [0.24, 0.22],
-        [0.16, 0.55],
-        [0.22, 0.63],
-        [0.14, 0.68],
-        [0, 0.68],
-      ]);
-      addRing(0.19, 0.62, 0.022);
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 20), bodyMat);
-      head.position.y = 0.84;
-      head.castShadow = true;
-      g.add(head);
-    } else if (type === 'r') {
-      addLathe([
-        [0, 0],
-        [0.38, 0],
-        [0.36, 0.14],
-        [0.27, 0.26],
-        [0.22, 0.78],
-        [0.3, 0.88],
-        [0.3, 1.02],
-        [0.2, 1.02],
-        [0, 0.96],
-      ]);
-      addRing(0.25, 0.82, 0.025);
-      // 6 carved battlements
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.1), bodyMat);
-        merlon.position.set(Math.cos(a) * 0.24, 1.09, Math.sin(a) * 0.24);
-        merlon.rotation.y = -a;
-        merlon.castShadow = true;
-        g.add(merlon);
-      }
-    } else if (type === 'n') {
-      // Sculpted composite multi-part Knight
-      addLathe([
-        [0, 0],
-        [0.38, 0],
-        [0.36, 0.14],
-        [0.28, 0.24],
-        [0.25, 0.34],
-        [0, 0.34],
-      ]);
-      addRing(0.27, 0.28, 0.024);
-
-      // konjska glava iz ene same silhuete z zaobljenimi robovi
-      const sh = new THREE.Shape();
-      sh.moveTo(-0.24, 0);
-      sh.bezierCurveTo(-0.32, 0.3, -0.3, 0.62, -0.1, 0.84);
-      sh.lineTo(-0.08, 1.0);
-      sh.lineTo(0.03, 0.88);
-      sh.bezierCurveTo(0.14, 0.84, 0.2, 0.76, 0.27, 0.64);
-      sh.bezierCurveTo(0.35, 0.54, 0.42, 0.5, 0.4, 0.4);
-      sh.bezierCurveTo(0.36, 0.32, 0.27, 0.34, 0.2, 0.4);
-      sh.bezierCurveTo(0.12, 0.44, 0.06, 0.42, 0.04, 0.38);
-      sh.bezierCurveTo(0.06, 0.26, 0.22, 0.18, 0.23, 0);
-      sh.closePath();
-      const headGeo = new THREE.ExtrudeGeometry(sh, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.075, bevelSize: 0.05, bevelSegments: 4, curveSegments: 10 });
-      headGeo.translate(0, 0, -0.06);
-      headGeo.rotateY(-Math.PI / 2);
-      const head = new THREE.Mesh(headGeo, bodyMat);
-      head.position.set(0, 0.3, -0.03);
-      head.scale.set(1, 1.02, 1);
-      head.castShadow = true;
-      g.add(head);
-      [-1, 1].forEach((k) => {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), trimMat);
-        eye.position.set(k * 0.135, 0.98, 0.09);
-        g.add(eye);
-      });
-
-      g.rotation.y = white ? Math.PI - 0.7 : 0.7; // rahlo postrani, da je konj videti kot konj
-    } else if (type === 'b') {
-      addLathe([
-        [0, 0],
-        [0.37, 0],
-        [0.35, 0.14],
-        [0.25, 0.26],
-        [0.16, 0.76],
-        [0.25, 0.86],
-        [0.16, 0.92],
-        [0.23, 1.12],
-        [0.12, 1.32],
-        [0, 1.36],
-      ]);
-      addRing(0.23, 0.86, 0.025);
-      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 14), trimMat);
-      finial.position.y = 1.42;
-      g.add(finial);
-      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.2), trimMat);
-      slit.position.set(0, 1.17, 0.15);
-      slit.rotation.x = -0.75;
-      g.add(slit);
-    } else if (type === 'q') {
-      addLathe([
-        [0, 0],
-        [0.4, 0],
-        [0.38, 0.16],
-        [0.28, 0.28],
-        [0.17, 0.86],
-        [0.28, 0.98],
-        [0.2, 1.06],
-        [0.3, 1.34],
-        [0.16, 1.38],
-        [0, 1.36],
-      ]);
-      addRing(0.26, 0.98, 0.028);
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 8), bodyMat);
-        spike.position.set(Math.cos(a) * 0.27, 1.42, Math.sin(a) * 0.27);
-        g.add(spike);
-        const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), trimMat);
-        pearl.position.set(Math.cos(a) * 0.27, 1.56, Math.sin(a) * 0.27);
-        g.add(pearl);
-      }
-      const crownOrb = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 16), trimMat);
-      crownOrb.position.y = 1.48;
-      g.add(crownOrb);
-    } else if (type === 'k') {
-      addLathe([
-        [0, 0],
-        [0.42, 0],
-        [0.4, 0.16],
-        [0.3, 0.3],
-        [0.19, 0.94],
-        [0.3, 1.06],
-        [0.22, 1.16],
-        [0.31, 1.46],
-        [0.16, 1.54],
-        [0, 1.56],
-      ]);
-      addRing(0.29, 1.06, 0.03);
-      addRing(0.29, 1.44, 0.024);
-      const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.32, 0.075), trimMat);
-      crossV.position.y = 1.72;
-      g.add(crossV);
-      const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.075, 0.075), trimMat);
-      crossH.position.y = 1.77;
-      g.add(crossH);
-    }
-
     return g;
   }
 
@@ -546,6 +277,7 @@ export class ChessScene3D {
     this.last = state;
     this.drawCoords();
     this.toppled = null;
+    this.selected = selectedSq;
     // figure postavi na novo
     for (let sq = 0; sq < 64; sq++) {
       const old = this.pieceMeshes[sq];
@@ -554,8 +286,8 @@ export class ChessScene3D {
         this.pieceMeshes[sq] = null;
       }
       const p = state.b[sq];
-      if (p !== '.') {
-        const mesh = this.createPieceMesh(p);
+      const mesh = p !== '.' ? this.createPieceMesh(p) : null;
+      if (mesh) {
         const [wx, wz] = this.sqWorld(sq);
         mesh.position.set(wx, 0, wz);
         mesh.userData.sq = sq;
@@ -577,6 +309,7 @@ export class ChessScene3D {
 
   public updateMarkers(state: ChessState, selectedSq: number, legalForSel: ChessMove[], lastMove: ChessMove | null, danger: number[] = [], pick: number[] = []): void {
     this.markerGroup.clear();
+    this.selected = selectedSq;
     const add = (geo: THREE.BufferGeometry, sq: number, color: number, opacity: number, y: number) => {
       const [wx, wz] = this.sqWorld(sq);
       const m = new THREE.Mesh(geo, this.mat(color, opacity));
@@ -657,7 +390,7 @@ export class ChessScene3D {
       }
   }
 
-  private toppled: { mesh: THREE.Group; t: number; dir: number } | null = null;
+  private toppled: { mesh: THREE.Object3D; t: number; dir: number } | null = null;
   /** Ob matu se kralj prevrne. */
   public toppleKing(sq: number): void {
     const mesh = this.pieceMeshes[sq];
@@ -666,86 +399,108 @@ export class ChessScene3D {
 
   /** 1 = običajno, manj = hitreje (igra na uro) */
   public pace = 1;
-  public animateMove(state: ChessState, move: ChessMove, onDone: (m: ChessMove) => void): void {
+  public animateMove(_state: ChessState, move: ChessMove, onDone: (m: ChessMove) => void): void {
     const dropped = this.dropped === move.f;
     this.dropped = -1;
-    const moverMesh = this.pieceMeshes[move.f];
-    if (!moverMesh) {
+    const fig = this.pieceMeshes[move.f];
+    if (!fig) {
       onDone(move);
       return;
     }
-
-    const movers: ActiveAnim['movers'] = [
-      { mesh: moverMesh, from: move.f, to: move.t, jump: move.p.toLowerCase() === 'n' },
-    ];
+    const runners: Runner[] = [{ fig, from: move.f, to: move.t }];
     if (move.castle) {
       const [rf, rt] = ROOKHOP[move.t];
-      const rookMesh = this.pieceMeshes[rf];
-      if (rookMesh) movers.push({ mesh: rookMesh, from: rf, to: rt, jump: false });
+      const rook = this.pieceMeshes[rf];
+      if (rook) runners.push({ fig: rook, from: rf, to: rt });
     }
-
     const victimSq = move.ep ? move.t + (isW(move.p) ? -8 : 8) : move.cap ? move.t : -1;
-    const victimMesh = victimSq >= 0 ? this.pieceMeshes[victimSq] : null;
-    const dist = Math.hypot((move.t & 7) - (move.f & 7), (move.t >> 3) - (move.f >> 3));
-
+    const [x0, z0] = this.sqWorld(move.f);
+    const [x1, z1] = this.sqWorld(move.t);
+    const dir = new THREE.Vector3(x1 - x0, 0, z1 - z0).normalize();
     this.anim = {
       move,
-      movers,
+      runners,
       victimSq,
-      victimMesh,
-      victimWhite: move.cap ? isW(move.cap) : false,
-      t0: performance.now(),
-      dur: dropped ? 130 : (460 + dist * 75 + (move.cap ? 360 : 0)) * this.pace,
-      struck: false,
-      quick: dropped,
-      p0: moverMesh.position.clone(),
+      victim: victimSq >= 0 ? this.pieceMeshes[victimSq] : null,
+      quick: this.flat || (dropped && victimSq < 0),
+      t: 0,
+      u: 0,
+      stage: 'turn',
+      dir,
+      home: new THREE.Vector3(x0, 0, z0),
+      p0: fig.position.clone(),
     };
+    // figura, spuščena na nasprotnika, napade s svojega polja
+    if (!this.anim.quick) fig.position.set(x0, 0, z0);
     this.onAnimDone = onDone;
-    Snd.chessSlide();
+    if (this.flat) Snd.chessSlide();
   }
 
-  private shatterAt(sq: number, victimWhite: boolean): void {
-    const [wx, wz] = this.sqWorld(sq);
-    const mat = victimWhite ? this.ivoryMat : this.obsidianMat;
-    for (let i = 0; i < 24; i++) {
-      const m = new THREE.Mesh(this.shardGeo, i % 5 === 0 ? this.goldMat : mat);
-      const s = 0.55 + Math.random() * 0.95;
-      m.scale.set(s, s * (0.6 + Math.random() * 0.7), s);
-      m.position.set(wx + (Math.random() - 0.5) * 0.35, 0.35 + Math.random() * 0.9, wz + (Math.random() - 0.5) * 0.35);
-      const a = Math.random() * Math.PI * 2;
-      const spd = 2.2 + Math.random() * 4.4;
+  private stageFx: Stage = {
+    dust: (x, z, n, size = 0.7) => {
+      for (let i = 0; i < n && this.puffs.length < 90; i++) {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, color: 0xb9a688, transparent: true, opacity: 0, depthWrite: false }));
+        const a = Math.random() * Math.PI * 2;
+        s.position.set(x + Math.cos(a) * 0.3, 0.06 + Math.random() * 0.12, z + Math.sin(a) * 0.3);
+        this.fxGroup.add(s);
+        this.puffs.push({ s, v: new THREE.Vector3(Math.cos(a) * (0.35 + Math.random() * 0.6), 0.18 + Math.random() * 0.35, Math.sin(a) * (0.35 + Math.random() * 0.6)), t: 0, max: 0.7 + Math.random() * 0.8, size: size * (0.5 + Math.random() * 0.6) });
+      }
+    },
+    shake: (a) => {
+      this.shake = Math.max(this.shake, a);
+    },
+    flash: (x, y, z, hex, size) => {
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.3, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: hex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      m.position.set(x, y, z);
+      m.userData.size = size;
       this.fxGroup.add(m);
-      this.shards.push({
-        mesh: m,
-        vx: Math.cos(a) * spd,
-        vy: 3.4 + Math.random() * 4.5,
-        vz: Math.sin(a) * spd,
-        rx: (Math.random() - 0.5) * 14,
-        ry: (Math.random() - 0.5) * 14,
-        life: 1.4 + Math.random() * 0.6,
-      });
+      this.glints.push({ mesh: m, life: 0.5 });
+    },
+  };
+
+  /** Figura se razleti na svoje prave kose, vsak odleti po svoje in se skotali po plošči. */
+  private shatter(sq: number, victim: THREE.Object3D, dir: THREE.Vector3, kind: Kind): void {
+    this.pieceGroup.remove(victim);
+    if (this.pieceMeshes[sq] === victim) this.pieceMeshes[sq] = null;
+    const [x, z] = this.sqWorld(sq);
+    if (this.flat || !this.army) {
+      this.stageFx.flash(x, 0.08, z, 0xffc46a, 3.4);
+      this.shake = 0.12;
+      Snd.chessSmash();
+      return;
     }
-
-    // Golden shockwave ring
-    if (this.shockwave) this.fxGroup.remove(this.shockwave.mesh);
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.18, 0.34, 32),
-      new THREE.MeshBasicMaterial({
-        color: victimWhite ? 0xffe4a0 : 0xff9b4a,
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      })
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(wx, 0.04, wz);
-    this.fxGroup.add(ring);
-    this.shockwave = { mesh: ring, life: 0.45 };
-
-    this.shake = 0.48;
-    this.hitstop = 0.055;
+    const v = victim as Figure;
+    const mat = this.army.rubble[v.userData.white ? 'w' : 'k'];
+    const force = { p: 1, n: 1.15, b: 1.05, r: 1.5, q: 1.2, k: 1.45 }[kind];
+    const from = new THREE.Vector3();
+    for (const c of this.army.chunks[v.userData.kind]) {
+      const m = new THREE.Mesh(c.geo, mat);
+      m.position.copy(c.at).applyQuaternion(victim.quaternion).add(victim.position);
+      m.quaternion.copy(victim.quaternion);
+      m.castShadow = !isSoftwareGl;
+      this.fxGroup.add(m);
+      from.set(m.position.x - x, 0, m.position.z - z);
+      const high = Math.min(1.2, c.at.y);
+      const p = (0.5 + high * 1.5) * force;
+      const vel = new THREE.Vector3(dir.x * p * (0.7 + Math.random() * 1.3) + from.x * 5 + (Math.random() - 0.5) * 1.6, (0.6 + Math.random() * 1.9) * (0.4 + high) * force, dir.z * p * (0.7 + Math.random() * 1.3) + from.z * 5 + (Math.random() - 0.5) * 1.6);
+      if (kind === 'r' || kind === 'n') vel.multiply(new THREE.Vector3(1.25, 0.7, 1.25)); // zdrobljena od zgoraj
+      this.shards.push({ mesh: m, v: vel, w: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(11), size: c.size, life: 2.3 + Math.random() * 0.7, rest: false });
+    }
+    // drobir
+    for (let i = 0; i < 22; i++) {
+      const m = new THREE.Mesh(CRUMB, mat);
+      m.scale.setScalar(0.012 + Math.random() * 0.03);
+      m.position.set(x + (Math.random() - 0.5) * 0.4, 0.3 + Math.random() * 0.8, z + (Math.random() - 0.5) * 0.4);
+      this.fxGroup.add(m);
+      this.shards.push({ mesh: m, v: new THREE.Vector3(dir.x * 2 + (Math.random() - 0.5) * 5, 1 + Math.random() * 3.4, dir.z * 2 + (Math.random() - 0.5) * 5), w: new THREE.Vector3(8, 5, 9), size: 0.02, life: 1.6 + Math.random() * 0.8, rest: false });
+    }
+    this.stageFx.dust(x, z, 22, 1.7);
+    this.stageFx.flash(x, 0.03, z, 0x2c2218, 7);
+    this.shake = 0.42 * force;
+    this.hitstop = 0.06;
+    this.slow = this.pace < 1 ? 0 : 0.55;
     Snd.chessSmash();
+    Snd.rubble();
   }
 
   private bottom = 0;
@@ -765,6 +520,7 @@ export class ChessScene3D {
     const flat = preset === 'overhead';
     if (flat !== this.flat) {
       this.flat = flat;
+      this.cavern.plain(flat);
       if (this.last) this.syncBoard(this.last, -1, [], null, this.flip);
     }
     const sign = this.flip ? -1 : 1;
@@ -773,7 +529,7 @@ export class ChessScene3D {
     const tall = h > w;
     const dir =
       preset === 'classic'
-        ? new THREE.Vector3(0, tall ? 1.3 : 1, (tall ? 0.92 : 1.02) * sign)
+        ? new THREE.Vector3(0, tall ? 1.12 : 0.86, (tall ? 1 : 1.1) * sign)
         : preset === 'overhead'
         ? new THREE.Vector3(0, 1, 0.012 * sign)
         : new THREE.Vector3(0.62 * sign, tall ? 0.95 : 0.66, 0.8 * sign);
@@ -787,8 +543,8 @@ export class ChessScene3D {
     this.camGoalTarget.copy(g.look);
     this.offGoal = { x: g.ox, y: g.oy };
     this.controls.maxDistance = g.pos.length() * 1.15;
-    const fog = this.studio.scene.fog as THREE.FogExp2 | null;
-    if (fog) fog.density = 0.22 / g.pos.length();
+    // pri črnih figurah pride topla svetloba z druge strani, vedno od igralca
+    this.fill.position.set(-3 * sign, 6, 9 * sign);
     if (!animate) {
       this.camera.position.copy(this.camGoalPos);
       this.controls.target.copy(this.camGoalTarget);
@@ -802,27 +558,34 @@ export class ChessScene3D {
   /** ali je polje cilj izbrane figure; tak dotik ima prednost pred figuro, ki polje zakriva */
   public isTarget: (sq: number) => boolean = () => false;
 
+  /** sredina polja na zaslonu */
+  public screenOf(sq: number): [number, number] {
+    const r = this.studio.renderer.domElement.getBoundingClientRect();
+    const p = this.boardGroup.localToWorld(new THREE.Vector3((sq & 7) - 3.5, 0.15, 3.5 - (sq >> 3))).project(this.camera);
+    return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height];
+  }
+
   private pickSquare(clientX: number, clientY: number): number {
     const p = this.boardPoint(clientX, clientY);
-    if (p && Math.abs(p.x) < 4 && Math.abs(p.z) < 4) {
-      const sq = Math.floor(4 - p.z) * 8 + Math.floor(p.x + 4);
-      if (this.flat || this.isTarget(sq)) return sq;
-    }
+    const ground = p && Math.abs(p.x) < 4 && Math.abs(p.z) < 4 ? Math.floor(4 - p.z) * 8 + Math.floor(p.x + 4) : -1;
+    if (ground >= 0 && (this.flat || this.isTarget(ground))) return ground;
     const rect = this.studio.renderer.domElement.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
-
-    const hits = this.raycaster.intersectObjects([...this.pieceGroup.children, ...this.tileMeshes], true);
-    for (const h of hits) {
+    const found: number[] = [];
+    for (const h of this.raycaster.intersectObjects(this.pieceGroup.children, true)) {
       let cur: THREE.Object3D | null = h.object;
-      while (cur) {
-        if (typeof cur.userData.sq === 'number') return cur.userData.sq;
-        cur = cur.parent;
-      }
+      while (cur && !(typeof cur.userData.sq === 'number' && cur.userData.sq >= 0)) cur = cur.parent;
+      if (cur && !found.includes(cur.userData.sq)) found.push(cur.userData.sq);
     }
-    return -1;
+    if (ground >= 0 && !found.includes(ground)) found.push(ground);
+    // visoka figura spredaj zakrije nižjo za njo: prednost ima cilj, nato figura, ki se res lahko premakne
+    return found.find((q) => this.isTarget(q)) ?? found.find((q) => this.canMove(q)) ?? found[0] ?? -1;
   }
+
+  /** ali ima figura na tem polju kakšno potezo */
+  public canMove: (sq: number) => boolean = () => false;
 
   /** ali igralec lahko prime figuro na tem polju */
   public canGrab: (sq: number) => boolean = () => false;
@@ -906,6 +669,193 @@ export class ChessScene3D {
     this.applyCameraPreset(this.camPreset, false);
   }
 
+  /** Potek poteze: obrat, hoja, zamah, udarec, korak na osvojeno polje. */
+  private play(a: Act, dt: number): void {
+    const lead = a.runners[0];
+    const [x1, z1] = this.sqWorld(a.move.t);
+    const step = dt / this.pace;
+    if (a.quick) {
+      // pogled od zgoraj ali spust z vlečenjem
+      const dur = this.flat ? 0.26 : 0.14;
+      a.t += step;
+      const u = Math.min(1, a.t / dur);
+      const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      for (const r of a.runners) {
+        const [x0, z0] = this.sqWorld(r.from);
+        const [x, z] = this.sqWorld(r.to);
+        if (r === lead) r.fig.position.lerpVectors(a.p0, TMP.set(x1, 0, z1), e);
+        else r.fig.position.set(THREE.MathUtils.lerp(x0, x, e), 0, THREE.MathUtils.lerp(z0, z, e));
+      }
+      if (a.victim && u >= 0.6) {
+        this.shatter(a.victimSq, a.victim, a.dir, a.move.p.toLowerCase() as Kind);
+        a.victim = null;
+      }
+      if (u >= 1) this.done(a);
+      return;
+    }
+    const fig = lead.fig as Figure;
+    const kind = fig.userData.kind;
+    const g = GAIT[kind];
+    const [vx, vz] = a.victimSq >= 0 ? this.sqWorld(a.victimSq) : [x1, z1];
+    const away = Math.hypot(vx - a.home.x, vz - a.home.z);
+    const yaw = Math.atan2(vx - a.home.x, vz - a.home.z);
+    const base = this.facing(fig.userData.white);
+    const turnTo = (goal: number, u: number, start = base) => {
+      let d = (goal - start) % (Math.PI * 2);
+      if (d > Math.PI) d -= Math.PI * 2;
+      if (d < -Math.PI) d += Math.PI * 2;
+      return start + d * u;
+    };
+    const hasStrike = !!a.victim && kind !== 'n';
+    if (a.stage === 'turn') {
+      a.t += step;
+      const off = Math.abs(turnTo(yaw, 1) - base);
+      const dur = 0.08 + off * 0.16;
+      a.u = Math.min(1, a.t / dur);
+      fig.rotation.y = turnTo(yaw, a.u);
+      if (a.u >= 1) {
+        a.stage = 'walk';
+        a.t = a.u = 0;
+      }
+      return;
+    }
+    if (a.stage === 'walk') {
+      // do nasprotnika ali kar na cilj
+      const dist = hasStrike ? Math.max(0, away - g.reach) : Math.hypot(x1 - a.home.x, z1 - a.home.z);
+      const dur = dist < 0.08 ? 0.05 : g.walk(dist);
+      const prev = a.u;
+      a.t += step;
+      a.u = Math.min(1, a.t / dur);
+      const nx = hasStrike ? (vx - a.home.x) / away : a.dir.x;
+      const nz = hasStrike ? (vz - a.home.z) / away : a.dir.z;
+      if (dist >= 0.08) {
+        fig.rotation.y = turnTo(yaw, 1);
+        if (kind === 'q') fig.rotation.y += prev * 0; // vrtinec doda koreografija
+        const k = stride(fig, a.u, prev, dist, this.stageFx);
+        if (kind === 'q') fig.rotation.y = turnTo(yaw, 1) + (a.u < 1 ? k * Math.PI * 2 : 0);
+        fig.position.x = a.home.x + nx * dist * k;
+        fig.position.z = a.home.z + nz * dist * k;
+      }
+      // rokada: trdnjava gre hkrati
+      for (const r of a.runners.slice(1)) {
+        const f = r.fig as Figure;
+        const [rx, rz] = this.sqWorld(r.from);
+        const [tx, tz] = this.sqWorld(r.to);
+        const k = stride(f, a.u, prev, Math.hypot(tx - rx, tz - rz), this.stageFx);
+        f.position.x = rx + (tx - rx) * k;
+        f.position.z = rz + (tz - rz) * k;
+      }
+      if (a.victim && kind === 'n') {
+        flinch(a.victim, a.u, this.clock, TMP.set(vx, 0, vz), a.dir);
+        if (a.u >= 0.8) {
+          this.shatter(a.victimSq, a.victim, a.dir, kind);
+          a.victim = null;
+        }
+      }
+      if (a.u >= 1) {
+        a.t = a.u = 0;
+        fig.position.y = 0;
+        if (hasStrike) {
+          a.stage = 'wind';
+          a.home.copy(fig.position);
+          a.dir.set(vx - fig.position.x, 0, vz - fig.position.z).normalize();
+        } else this.toAfter(a, fig);
+      }
+      return;
+    }
+    if (a.stage === 'wind') {
+      const prev = a.u;
+      a.t += step;
+      a.u = Math.min(1, a.t / g.wind);
+      strike(fig, a.u, prev, a.home, a.dir);
+      if (a.victim) flinch(a.victim, a.u, this.clock, TMP.set(vx, 0, vz), a.dir);
+      if (a.u >= 1 && a.victim) {
+        this.shatter(a.victimSq, a.victim, a.dir, kind);
+        a.victim = null;
+        this.toAfter(a, fig);
+      }
+      return;
+    }
+    // po udarcu: korak na osvojeno polje in obrat nazaj proti nasprotnikom
+    a.t += step;
+    const moved = Math.hypot(x1 - a.home.x, z1 - a.home.z);
+    const dur = moved > 0.1 ? g.after : 0.22;
+    const u = Math.min(1, a.t / dur);
+    const e = u * u * (3 - 2 * u);
+    if (a.pose) settle(fig, u, a.pose);
+    fig.position.set(THREE.MathUtils.lerp(a.home.x, x1, e), moved > 0.1 ? Math.sin(u * Math.PI) * 0.06 : 0, THREE.MathUtils.lerp(a.home.z, z1, e));
+    fig.rotation.y = turnTo(base, e, yaw);
+    if (u >= 1) this.done(a);
+  }
+
+  private toAfter(a: Act, fig: Figure): void {
+    a.stage = 'after';
+    a.t = a.u = 0;
+    a.home.copy(fig.position);
+    a.pose = { x: fig.rotation.x, z: fig.rotation.z, parts: new Map(fig.children.map((c) => [c, c.rotation.clone()])) };
+  }
+
+  private done(a: Act): void {
+    const cb = this.onAnimDone;
+    this.anim = null;
+    this.onAnimDone = null;
+    if (this.flat || a.quick) Snd.chessPlace();
+    else restPose(a.runners[0].fig as Figure);
+    if (a.move.promo) {
+      const [x, z] = this.sqWorld(a.move.t);
+      this.stageFx.flash(x, 0.05, z, 0xffe08a, 6);
+      this.stageFx.dust(x, z, 12, 1.2);
+      Snd.fanfare();
+    }
+    cb?.(a.move);
+  }
+
+  private pace60 = { n: 0, t: 0, cuts: 0 };
+  /** Če telefon ne zmore, se slika malo zmehča, namesto da bi se zatikala. */
+  private keepSmooth(now: number): void {
+    if (isSoftwareGl) return;
+    const p = this.pace60;
+    if (!p.t || document.hidden) {
+      p.t = now;
+      p.n = 0;
+      return;
+    }
+    if (++p.n < 90) return;
+    const ms = (now - p.t) / p.n;
+    p.t = now;
+    p.n = 0;
+    if (ms < 27 || ms > 400 || p.cuts > 3) return;
+    p.cuts++;
+    const r = this.studio.renderer;
+    r.setPixelRatio(Math.max(0.9, r.getPixelRatio() * 0.8));
+    this.onResize();
+  }
+
+  /** Vojska ni nikoli čisto mirna: glave se ozirajo, izbrana figura se zbudi. */
+  private idle(t: number, dt: number): void {
+    if (this.flat) return;
+    const k = 1 - Math.exp(-dt * 7);
+    for (let sq = 0; sq < 64; sq++) {
+      const f = this.pieceMeshes[sq] as Figure | null;
+      if (!f || !f.userData.kind || this.toppled?.mesh === f) continue;
+      if (this.anim && (this.anim.runners.some((r) => r.fig === f) || this.anim.victim === f)) continue;
+      const on = sq === this.selected;
+      const s = f.userData.seed;
+      const h = partOf(f, 'glava');
+      const look = Math.sin(t * 0.33 + s) * Math.sin(t * 0.21 + s * 1.7) * 0.32;
+      if (h) {
+        h.rotation.y += (look - h.rotation.y) * k;
+        h.rotation.x += ((on ? -0.14 : 0) - h.rotation.x) * k;
+      }
+      if (sq === this.grab && this.dragging) continue;
+      f.position.y += ((on ? 0.09 + Math.sin(t * 3.2) * 0.018 : 0) - f.position.y) * k;
+      for (const n of ['roke', 'desna', 'leva', 'noge'] as const) {
+        const a = partOf(f, n);
+        if (a) a.rotation.x += ((on ? (n === 'desna' && f.userData.kind !== 'r' ? 0.12 : -0.2) : 0) - a.rotation.x) * k;
+      }
+    }
+  }
+
   private tick = (): void => {
     if (!this.active) return;
     const now = performance.now();
@@ -918,128 +868,98 @@ export class ChessScene3D {
       this.hitstop -= rawDt;
       dt = 0;
     }
-
-    // Flickering warm brazier firelight
-    this.braziers.forEach((b, i) => {
-      b.intensity = 1.65 + 0.35 * Math.sin(t * 9.5 + i * 2.1) * Math.sin(t * 5.2 + i);
-    });
-
-    // Embers drifting up
-    for (let i = 0; i < this.embers.length; i++) {
-      const em = this.embers[i];
-      em.y += em.vy * rawDt;
-      if (em.y > 3.6) em.y = 0.65;
-      const lifeRatio = 1 - (em.y - 0.65) / 3.0;
-      this.dummy.position.set(
-        em.baseX + Math.sin(t * 2.2 + em.ph) * 0.22,
-        em.y,
-        em.baseZ + Math.cos(t * 1.9 + em.ph) * 0.22
-      );
-      this.dummy.scale.setScalar(Math.max(0.1, lifeRatio * 1.2));
-      this.dummy.updateMatrix();
-      this.emberInst.setMatrixAt(i, this.dummy.matrix);
+    if (this.slow > 0) {
+      this.slow -= rawDt;
+      dt *= 0.32;
     }
-    this.emberInst.instanceMatrix.needsUpdate = true;
-
-    // Active move animation
-    if (this.anim && dt > 0) {
-      const a = this.anim;
-      const u = Math.min(1, (now - a.t0) / a.dur);
-      const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
-
-      if (a.victimMesh && !a.struck && u >= (a.quick ? 0.5 : 0.76)) {
-        a.struck = true;
-        this.pieceGroup.remove(a.victimMesh);
-        this.shatterAt(a.victimSq, a.victimWhite);
-      }
-
-      a.movers.forEach((mv, idx) => {
-        const [x0, z0] = this.sqWorld(mv.from);
-        const [x1, z1] = this.sqWorld(mv.to);
-        if (idx === 0 && a.quick) {
-          mv.mesh.position.lerpVectors(a.p0, new THREE.Vector3(x1, 0, z1), ease(u));
-          return;
-        }
-        const isDuel = idx === 0 && !!a.victimMesh;
-        let k = 0;
-        let y = 0;
-        if (isDuel) {
-          const d = Math.hypot(x1 - x0, z1 - z0) || 1;
-          const stop = Math.max(0, 1 - 0.6 / d);
-          if (u < 0.58) k = ease(u / 0.58) * stop;
-          else if (u < 0.7) k = stop;
-          else if (u < 0.8) k = stop + (1.06 - stop) * ((u - 0.7) / 0.1);
-          else k = 1.06 - 0.06 * ease((u - 0.8) / 0.2);
-          y = mv.jump
-            ? Math.sin(Math.PI * Math.min(1, u / 0.58)) * 1.25
-            : u >= 0.58 && u < 0.72
-            ? 0.32 * Math.sin(((u - 0.58) / 0.14) * Math.PI)
-            : 0.08 * Math.sin(Math.PI * Math.min(1, u / 0.58));
-        } else {
-          k = ease(u);
-          y = mv.jump ? Math.sin(Math.PI * u) * 1.25 : 0.14 * Math.sin(Math.PI * u);
-        }
-        mv.mesh.position.set(THREE.MathUtils.lerp(x0, x1, k), y, THREE.MathUtils.lerp(z0, z1, k));
-      });
-
-      if (u >= 1) {
-        const finishedMove = a.move;
-        const cb = this.onAnimDone;
-        this.anim = null;
-        this.onAnimDone = null;
-        Snd.chessPlace();
-        if (cb) cb(finishedMove);
-      }
-    }
+    this.clock += dt;
+    this.cavern.update(t, this.camera);
+    if (this.anim && dt > 0) this.play(this.anim, dt);
+    this.idle(t, rawDt);
 
     if (this.toppled && this.toppled.t < 1) {
       const k = this.toppled;
       const was = k.t;
-      k.t = Math.min(1, k.t + rawDt * 1.5);
-      const e = k.t * k.t;
+      k.t = Math.min(1, k.t + rawDt * 1.15);
+      const e = k.t * k.t * k.t;
       k.mesh.rotation.z = k.dir * e * Math.PI * 0.49;
-      k.mesh.position.y = 0.36 * e;
+      k.mesh.position.y = 0.3 * e;
       if (was < 1 && k.t >= 1) {
-        this.shake = 0.3;
-        Snd.chessPlace();
+        this.shake = 0.42;
+        this.stageFx.dust(k.mesh.position.x - k.dir * 0.7, k.mesh.position.z, 18, 1.3);
+        Snd.stoneStep(2);
+        Snd.rubble();
       }
     }
 
-    // Rubble shards physics
+    // kosi kamna
+    const q = new THREE.Quaternion();
     for (let i = this.shards.length - 1; i >= 0; i--) {
       const s = this.shards[i];
-      s.life -= rawDt;
+      const m = s.mesh;
+      s.life -= dt;
       if (s.life <= 0) {
-        this.fxGroup.remove(s.mesh);
+        this.fxGroup.remove(m);
         this.shards.splice(i, 1);
         continue;
       }
-      s.vy -= 14 * rawDt;
-      s.mesh.position.x += s.vx * rawDt;
-      s.mesh.position.y += s.vy * rawDt;
-      s.mesh.position.z += s.vz * rawDt;
-      s.mesh.rotation.x += s.rx * rawDt;
-      s.mesh.rotation.y += s.ry * rawDt;
-      if (s.mesh.position.y < 0.08) {
-        s.mesh.position.y = 0.08;
-        s.vy *= -0.34;
-        s.vx *= 0.7;
-        s.vz *= 0.7;
+      if (s.life < 0.7) {
+        // potonejo v ploščo
+        m.position.y -= dt * 0.55;
+        continue;
       }
-      const sc = Math.min(1, s.life * 1.6);
-      s.mesh.scale.setScalar(sc);
+      if (s.rest) continue;
+      s.v.y -= 9.8 * dt;
+      m.position.addScaledVector(s.v, dt);
+      const w = s.w.length();
+      if (w > 0.01) m.quaternion.premultiply(q.setFromAxisAngle(TMP.copy(s.w).divideScalar(w), w * dt));
+      const on = Math.max(Math.abs(m.position.x), Math.abs(m.position.z)) < 5.1;
+      const floor = on ? s.size * 0.42 : WATER;
+      if (m.position.y < floor) {
+        if (!on) {
+          this.stageFx.flash(m.position.x, WATER + 0.02, m.position.z, 0x5fb7bd, 1.6);
+          s.life = 0;
+          continue;
+        }
+        m.position.y = floor;
+        if (Math.abs(s.v.y) < 0.5) {
+          s.rest = true;
+          continue;
+        }
+        s.v.y *= -0.3;
+        s.v.x *= 0.6;
+        s.v.z *= 0.6;
+        s.w.multiplyScalar(0.55);
+      }
     }
-
-    if (this.shockwave) {
-      this.shockwave.life -= rawDt;
-      if (this.shockwave.life <= 0) {
-        this.fxGroup.remove(this.shockwave.mesh);
-        this.shockwave = null;
-      } else {
-        const p = 1 - this.shockwave.life / 0.45;
-        this.shockwave.mesh.scale.setScalar(1 + p * 4.5);
-        (this.shockwave.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.85;
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i];
+      p.t += dt;
+      const u = p.t / p.max;
+      if (u >= 1) {
+        this.fxGroup.remove(p.s);
+        p.s.material.dispose();
+        this.puffs.splice(i, 1);
+        continue;
       }
+      p.v.multiplyScalar(1 - dt * 2.4);
+      p.s.position.addScaledVector(p.v, dt);
+      p.s.scale.setScalar(p.size * (0.35 + u * 0.95));
+      p.s.material.opacity = 0.34 * Math.min(1, u * 9) * (1 - u) * (1 - u);
+    }
+    for (let i = this.glints.length - 1; i >= 0; i--) {
+      const g = this.glints[i];
+      g.life -= rawDt;
+      const u = 1 - g.life / 0.5;
+      if (u >= 1) {
+        this.fxGroup.remove(g.mesh);
+        g.mesh.geometry.dispose();
+        (g.mesh.material as THREE.Material).dispose();
+        this.glints.splice(i, 1);
+        continue;
+      }
+      g.mesh.scale.setScalar(1 + u * g.mesh.userData.size);
+      (g.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.8;
     }
 
     // Smooth camera preset transitions
@@ -1063,6 +983,24 @@ export class ChessScene3D {
 
     // tresljaj ob udarcu velja samo za to sliko, kamera se ne sme trajno premakniti
     const rest = this.camera.position.clone();
+    const act = this.anim;
+    const near = !!act && !!act.victim && !this.flat && this.pace >= 1 && !act.quick;
+    if (near && act.stage === 'turn') this.cineDir.copy(act.dir);
+    if (near) this.cineAt.lerp(TMP.set(act.home.x * 0.35 + this.sqWorld(act.victimSq)[0] * 0.65, 0.75, act.home.z * 0.35 + this.sqWorld(act.victimSq)[1] * 0.65), act.t === 0 ? 1 : 0.2);
+    this.cine += ((near && act.stage !== 'turn' ? 1 : this.slow > 0 ? 1 : 0) - this.cine) * (1 - Math.exp(-rawDt * (near ? 3.2 : 2.2)));
+    if (this.cine > 0.002) {
+      // kamera se spusti ob stran dvoboja, na stran, kjer je že igralec, nato se vrne na isto mesto
+      const k = this.cine * 0.9;
+      const tall = this.container.clientHeight > this.container.clientWidth;
+      const away = TMP2.set(rest.x, 0, rest.z).normalize();
+      const side = Math.sign(this.cineDir.z * away.x - this.cineDir.x * away.z) || 1;
+      TMP.set(this.cineDir.z * side * 0.9 + away.x * 0.6, 0, -this.cineDir.x * side * 0.9 + away.z * 0.6).normalize().multiplyScalar(tall ? 4.7 : 3.9);
+      TMP.set(this.cineAt.x + TMP.x, tall ? 2.7 : 2.1, this.cineAt.z + TMP.z);
+      this.camera.position.lerp(TMP, k);
+      const look = TMP2.copy(this.controls.target).lerp(this.cineAt, this.cine * 0.94);
+      this.camera.lookAt(look);
+      applyOffset(this.camera, this.container.clientWidth, this.container.clientHeight, this.off.x * (1 - k), this.off.y * (1 - k));
+    }
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - rawDt * 2.2);
       this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.32;
@@ -1071,6 +1009,7 @@ export class ChessScene3D {
 
     this.studio.renderer.render(this.studio.scene, this.camera);
     this.camera.position.copy(rest);
+    this.keepSmooth(now);
     scheduleNextFrame(
       this.studio.renderer,
       this.tick,

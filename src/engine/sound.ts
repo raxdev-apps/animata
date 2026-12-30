@@ -189,6 +189,34 @@ class SoundEngine {
     this.noise(t + 0.04, 0.85, { type: 'lowpass', f0: 420, f1: 110, vol: 0.15, a: 0.04 });
   }
 
+  /** korak kamnite figure; w pove, kako težka je */
+  public stoneStep(w: number): void {
+    if (!this.ok() || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const v = Math.min(1, 0.4 + w * 0.4);
+    this.voice(118 - w * 26, t, 0.16 + w * 0.08, { to: 34, vol: 0.34 * v, a: 0.002 });
+    this.noise(t, 0.09 + w * 0.04, { type: 'lowpass', f0: 900 - w * 220, vol: 0.2 * v, a: 0.001 });
+    this.noise(t + 0.03, 0.16, { type: 'bandpass', f0: 1900, q: 0.8, vol: 0.03 * v, a: 0.004 });
+  }
+
+  /** zamah težkega orožja */
+  public swing(w: number): void {
+    if (!this.ok() || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noise(t, 0.2, { type: 'bandpass', f0: 420 / w, f1: 1500 / w, q: 1.1, vol: 0.2, a: 0.06 });
+  }
+
+  /** kamenje se skotali po tleh */
+  public rubble(): void {
+    if (!this.ok() || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < 14; i++) {
+      const d = 0.12 + Math.pow(i / 14, 1.4) * 1.1 + Math.random() * 0.05;
+      this.voice(190 + Math.random() * 260, t + d, 0.06, { to: 80, vol: 0.09 * (1 - i / 18), a: 0.001 });
+      this.noise(t + d, 0.05, { type: 'bandpass', f0: 700 + Math.random() * 1600, q: 1.6, vol: 0.09 * (1 - i / 18), a: 0.001 });
+    }
+  }
+
   public chessCheck(): void {
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
