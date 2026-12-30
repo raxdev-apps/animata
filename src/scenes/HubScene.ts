@@ -7,6 +7,7 @@ import {
   createPoolBallTexture,
   createStudioRenderer,
   createWalnutTexture,
+  isSoftwareGl,
   scheduleNextFrame,
   StudioContext,
 } from '../engine/threeUtils';
@@ -15,7 +16,7 @@ export type HubGameId = 'darts' | 'chess' | 'pool' | 'golf';
 
 const GAME_ORDER: HubGameId[] = ['darts', 'chess'];
 /** Barva sobe: vsaka igra ima svojo. */
-const ROOM: Record<HubGameId, number> = { pool: 0x0f5a46, darts: 0x8a2530, golf: 0x3f7fb0, chess: 0x8a5a36 };
+const ROOM: Record<HubGameId, number> = { pool: 0x0f5a46, darts: 0x8a2530, golf: 0x3f7fb0, chess: 0x1b4f52 };
 
 export class HubScene {
   private studio: StudioContext;
@@ -109,7 +110,7 @@ export class HubScene {
 
     this.plinths = {
       darts: this.buildPlinth(plinthWalnut, brassMat, shadowTex, this.buildDartsSculpture(renderer, brassMat)),
-      chess: this.buildPlinth(plinthWalnut, brassMat, shadowTex, this.buildChessSculpture(renderer, brassMat)),
+      chess: this.buildPlinth(plinthWalnut, brassMat, shadowTex, this.buildChessSculpture(renderer)),
     };
 
     GAME_ORDER.forEach((id, i) => {
@@ -309,82 +310,40 @@ export class HubScene {
     return root;
   }
 
-  private buildChessSculpture(renderer: THREE.WebGLRenderer, brassMat: THREE.Material): THREE.Group {
-    const root = new THREE.Group();
-    const ivoryTex = createMarbleTexture(renderer, 'ivory');
-    const obsTex = createMarbleTexture(renderer, 'obsidian');
+  private duel = new THREE.Group();
+  private duelAsked = false;
 
-    // Mini 2x2 inlaid marble board slab
-    const tileGeo = new THREE.BoxGeometry(0.62, 0.1, 0.62);
-    const lightMat = new THREE.MeshStandardMaterial({ map: ivoryTex, roughness: 0.26, metalness: 0.05 });
-    const darkMat = new THREE.MeshStandardMaterial({ map: obsTex, roughness: 0.28, metalness: 0.15 });
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < 2; c++) {
-        const sq = new THREE.Mesh(tileGeo, (r + c) % 2 === 0 ? lightMat : darkMat);
-        sq.position.set((c - 0.5) * 0.64, 0.05, (r - 0.5) * 0.64);
-        sq.receiveShadow = true;
-        root.add(sq);
-      }
+  private buildChessSculpture(renderer: THREE.WebGLRenderer): THREE.Group {
+    const tex = (['ivory', 'obsidian'] as const).map((k) => createMarbleTexture(renderer, k));
+    const tile = new THREE.BoxGeometry(0.96, 0.08, 0.96);
+    for (const [i, x] of [-0.49, 0.49].entries()) {
+      const m = new THREE.Mesh(tile, new THREE.MeshStandardMaterial({ map: tex[1 - i], roughness: 0.28, metalness: 0.05 }));
+      m.position.set(x, 0.04, 0);
+      m.receiveShadow = true;
+      this.duel.add(m);
     }
+    this.duel.rotation.y = 0.3;
+    return this.duel;
+  }
 
-    // Lathed Ivory King with golden crown collar + cross
-    const kingPts = [
-      new THREE.Vector2(0, 0),
-      new THREE.Vector2(0.32, 0),
-      new THREE.Vector2(0.3, 0.12),
-      new THREE.Vector2(0.22, 0.24),
-      new THREE.Vector2(0.15, 0.58),
-      new THREE.Vector2(0.24, 0.72),
-      new THREE.Vector2(0.17, 0.8),
-      new THREE.Vector2(0.26, 1.12),
-      new THREE.Vector2(0.14, 1.24),
-      new THREE.Vector2(0, 1.26),
-    ];
-    const king = new THREE.Group();
-    const kingBody = new THREE.Mesh(new THREE.LatheGeometry(kingPts, 28), lightMat);
-    kingBody.castShadow = true;
-    king.add(kingBody);
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.032, 10, 28), brassMat);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.y = 0.74;
-    king.add(collar);
-    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.06), brassMat);
-    crossV.position.y = 1.4;
-    king.add(crossV);
-    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.06), brassMat);
-    crossH.position.y = 1.44;
-    king.add(crossH);
-    king.position.set(-0.3, 0.1, 0.14);
-    root.add(king);
-
-    // Carved Obsidian Queen / Rook companion
-    const qPts = [
-      new THREE.Vector2(0, 0),
-      new THREE.Vector2(0.28, 0),
-      new THREE.Vector2(0.26, 0.1),
-      new THREE.Vector2(0.19, 0.22),
-      new THREE.Vector2(0.13, 0.54),
-      new THREE.Vector2(0.21, 0.66),
-      new THREE.Vector2(0.15, 0.74),
-      new THREE.Vector2(0.24, 1.0),
-      new THREE.Vector2(0.12, 1.06),
-      new THREE.Vector2(0, 1.08),
-    ];
-    const queen = new THREE.Group();
-    const qBody = new THREE.Mesh(new THREE.LatheGeometry(qPts, 28), darkMat);
-    qBody.castShadow = true;
-    queen.add(qBody);
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 16), brassMat);
-    orb.position.y = 1.14;
-    queen.add(orb);
-    const qRing = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 10, 24), brassMat);
-    qRing.rotation.x = Math.PI / 2;
-    qRing.position.y = 0.67;
-    queen.add(qRing);
-    queen.position.set(0.32, 0.1, -0.14);
-    root.add(queen);
-
-    return root;
+  /** Dva iz kamnite vojske. Naložita se šele, ko je izbran šah. */
+  private async callArmy(): Promise<void> {
+    if (this.duelAsked) return;
+    this.duelAsked = true;
+    try {
+      const { loadArmy } = await import('../games/chess/army');
+      const army = await loadArmy(!isSoftwareGl);
+      if (!this.active) return;
+      for (const [piece, x, turn] of [['Q', -0.49, 0.95], ['r', 0.49, -0.75]] as const) {
+        const f = army.make(piece);
+        f.position.set(x, 0.08, 0);
+        f.rotation.y = turn;
+        f.scale.setScalar(1.02);
+        this.duel.add(f);
+      }
+    } catch {
+      this.duelAsked = false;
+    }
   }
 
   private buildPoolSculpture(renderer: THREE.WebGLRenderer, brassMat: THREE.Material): THREE.Group {
@@ -552,6 +511,7 @@ export class HubScene {
 
   public focusGame(id: HubGameId, snap = false): void {
     this.focusedGame = id;
+    if (id === 'chess') void this.callArmy();
     this.carouselRotTarget = -(GAME_ORDER.indexOf(id) / GAME_ORDER.length) * Math.PI * 2;
     this.frame();
     if (snap && this.goal) {
