@@ -1,5 +1,6 @@
 import { applyMove, attacked, ChessMove, ChessState, genMoves, isW, kingSq } from '../chessEngine';
 import type { Lang } from '../../../engine/i18n';
+import { learn, mine, Slot } from './moj';
 
 /** Razumevanje glasovnih ukazov. Prepoznavalnik vrne več različic slišanega; tu jih primerjamo s potezami, ki so v položaju sploh mogoče. */
 export type Cmd = 'undo' | 'hint' | 'yes' | 'no' | 'ice' | 'shield' | 'leap' | 'swap';
@@ -55,18 +56,18 @@ interface Book {
 const BOOK: Record<Lang, Book> = {
   sl: {
     men: {
-      p: words('kmet kmeta kmetu kmeti kmetom kmete kmec kmed pesec pesak pjesak'),
-      n: words('skakac skakaca skakacu skakacem skakaci skakace skakal skakat kakac takac skakoc konj konja konjem konji'),
-      b: words('lovec lovca lovcu lovcem lovci lovce lovac lovec tekac tekaca laufer'),
-      r: words('trdnjava trdnjavo trdnjave trdnjavi trdnava trdnavo tvrdjava tvrdava top topa'),
-      q: words('kraljica kraljico kraljice kraljici dama damo dame'),
-      k: words('kralj kralja kralju kraljem kral krali'),
+      p: words('kmet kmeta kmit kmat kmejt kmiet kmetic kmetu kmeti kmetom kmete kmec kmed pesec pesak pjesak'),
+      n: words('skakac skakaca skakoc konjic kojn kojna kuonj skakacu skakacem skakaci skakace skakal skakat kakac takac skakoc konj konja konjem konji'),
+      b: words('lovec lovca lovc louc louca louvec lovek lovcu lovcem lovci lovce lovac lovec tekac tekaca laufer'),
+      r: words('trdnjava trdnjavo trdnavca trnjava trnjavo turn turen trden trdnjave trdnjavi trdnava trdnavo tvrdjava tvrdava top topa'),
+      q: words('kraljica kraljico kralica kralico kralca kralco krajlca krajlica kraljice kraljici dama damo dame'),
+      k: words('kralj kralja krajl krajla krau kralju kraljem kral krali'),
     },
     files: [words('a ah aa ankaran'), words('b be beh bej bi bled'), words('c ce ceh cej ci tse celje'), words('d de deh dej di drava'), words('e eh ee i ej evropa'), words('f ef eff fala'), words('g ge geh gej dje dzi gorica'), words('h ha hah haa hash hrastnik')],
-    ranks: [words('1 ena en eno ene prva jedan'), words('2 dve dva dvo druga'), words('3 tri trije tretja'), words('4 stiri stirje stir cetrta cetiri'), words('5 pet peta'), words('6 sest sesta ses'), words('7 sedem sedma sedam'), words('8 osem osma osam')],
-    cmd: { undo: words('razveljavi vrni nazaj'), hint: words('namig pomoc pomagaj'), yes: words('ja da tako potrdi potrjujem pravilno drzi'), no: words('ne ni napacno preklici narobe'), ice: words('led leda zaledeni zamrzni'), shield: words('scit scita zasciti'), leap: words('skok skoci'), swap: words('menjava menjavo zamenjaj menjaj') },
+    ranks: [words('1 ena jena ejna ana en eno ene prva jedan'), words('2 dve dvej dvi dvie dveh dva dvo druga'), words('3 tri trej tr trij trije tretja'), words('4 stiri stier stire stri sterje stirih stirje stir cetrta cetiri'), words('5 pet pejt piet pit peta'), words('6 sest sejst siest sist sist sesta ses'), words('7 sedem sedn seden sedm siedem sedma sedam'), words('8 osem osn osm vosem vosm osen uosem osma osam')],
+    cmd: { undo: words('razveljavi vrni nazaj nazej'), hint: words('namig pomoc pomagaj'), yes: words('ja jo jap seveda itak da tako potrdi potrjujem pravilno drzi'), no: words('ne ni napacno preklici narobe'), ice: words('led leda zaledeni zamrzni'), shield: words('scit scita zasciti'), leap: words('skok skoci'), swap: words('menjava menjavo zamenjaj menjaj') },
     castle: { word: words('rokada rokado rokade rohada rokira rosada'), short: words('mala malo kratka kratko majhna'), long: words('velika veliko dolga dolgo') },
-    fill: words('na v gre naj premakni prestavi vzame vzemi jemlje zbije iz z s od do polje figura prosim in pa gremo potem mi moj moja mojo moji poteza se'),
+    fill: words('na no nu u v tja gor dol gre naj dej daj pejt pejd pojdi pojd pel pelji nesi stavi postavi postav premakn prestav vrzi vrz bo bi hocem dobro ok premakni prestavi vzame vzemi jemlje zbije iz z s od do polje figura prosim in pa gremo potem mi moj moja mojo moji poteza se'),
     say: { men: { p: 'kmet', n: 'skakac', b: 'lovec', r: 'trdnjava', q: 'kraljica', k: 'kralj' }, files: words('a be ce de e ef ge ha'), ranks: words('ena dve tri stiri pet sest sedem osem'), to: 'na' },
   },
   en: {
@@ -112,8 +113,23 @@ export function apart(a: string, b: string): number {
   return row[b.length] / Math.max(a.length, b.length, 1);
 }
 
-export function read(text: string, lang: Lang): Heard {
+/** knjiga besed skupaj s tem, kar se je igra naučila od igralca */
+const own = (lang: Lang, s: Slot, base: string[]) => {
+  const m = mine(lang, s);
+  return m.length ? [...base, ...m] : base;
+};
+function book(lang: Lang): Book {
   const k = BOOK[lang];
+  return {
+    ...k,
+    men: Object.fromEntries((Object.entries(k.men) as [Kind, string[]][]).map(([p, l]) => [p, own(lang, `m${p}`, l)])) as Book['men'],
+    files: k.files.map((l, i) => own(lang, `f${i}`, l)),
+    ranks: k.ranks.map((l, i) => own(lang, `r${i}`, l)),
+  };
+}
+
+export function read(text: string, lang: Lang): Heard {
+  const k = book(lang);
   const t = plain(text).split(' ').filter(Boolean);
   const h: Heard = { text, men: [], squares: [], file: -1, rank: -1, lead: false, odd: [] };
   const idx = (list: string[][], w: string) => list.findIndex((l) => l.includes(w));
@@ -286,33 +302,96 @@ function one(h: Heard, x: Scene, lang: Lang): Answer {
   return h.odd.length ? { do: 'none' } : h.file >= 0 || h.rank >= 0 ? { do: 'what' } : { do: 'none' };
 }
 
+/** slišano kot en niz glasov: »kmet na E4« -> »kmetnaestiri« */
+function sound(t: string, lang: Lang): string {
+  const { say } = BOOK[lang];
+  return plain(t)
+    .split(' ')
+    .map((w) => (/^[1-8]$/.test(w) ? say.ranks[+w - 1] : /^[a-h]$/.test(w) ? say.files[w.charCodeAt(0) - 97] : w))
+    .join('');
+}
+
 /** Ko besede ne povedo dovolj: primerja celoten zvok z vsemi »figura na polje«. */
 function bySound(texts: string[], x: Scene, lang: Lang): Answer | null {
   const { say } = BOOK[lang];
-  const flat = (t: string) =>
-    plain(t)
-      .split(' ')
-      .map((w) => (/^[1-8]$/.test(w) ? say.ranks[+w - 1] : /^[a-h]$/.test(w) ? say.files[w.charCodeAt(0) - 97] : w))
-      .join('');
+  const flat = (t: string) => sound(t, lang);
   const heard = texts.map(flat).filter((t) => t.length >= 5 && t.length < 26);
   if (!heard.length) return null;
+  // možne poteze primerja tudi z igralčevo izgovorjavo, ostale samo z običajno (te služijo za primerjavo)
+  const can = new Set(x.legal.map((m) => kindOf(m.p) + m.t));
   const score: { c: number; p: Kind; sq: number }[] = [];
-  for (const p of 'pnbrqk' as unknown as Iterable<Kind>)
+  const near = (w: string) => Math.min(...heard.map((h, i) => (Math.abs(h.length - w.length) > 9 ? 1 : apart(h, w)) + i * 0.015));
+  for (const p of ['p', 'n', 'b', 'r', 'q', 'k'] as Kind[])
     for (let sq = 0; sq < 64; sq++) {
-      const w = say.men[p] + say.to + say.files[sq & 7] + say.ranks[sq >> 3];
-      score.push({ p, sq, c: Math.min(...heard.map((h, i) => apart(h, w) + i * 0.015)) });
+      const f = sq & 7;
+      const r = sq >> 3;
+      const me = can.has(p + sq);
+      const M = me ? [say.men[p], ...mine(lang, `m${p}`)] : [say.men[p]];
+      const F = me ? [say.files[f], ...mine(lang, `f${f}`)] : [say.files[f]];
+      const R = me ? [say.ranks[r], ...mine(lang, `r${r}`)] : [say.ranks[r]];
+      let c = 1;
+      for (const a of M) for (const b of F) for (const d of R) c = Math.min(c, near(a + say.to + b + d));
+      score.push({ p, sq, c });
     }
   score.sort((a, b) => a.c - b.c);
   if (score[0].c > 0.27) return null;
+  const move = (y: { p: Kind; sq: number }) => trips(x.legal.filter((m) => y.p === kindOf(m.p) && y.sq === m.t));
+  // skoraj popolno ujemanje brez tekmeca: odigra brez vprašanja
+  if (score[0].c < 0.07 && score[1].c - score[0].c > 0.08) {
+    const l = move(score[0]);
+    if (l.length === 1 && !l[0].promo) return { do: 'play', move: l[0] };
+  }
   const fits = score.filter((y) => y.c < score[0].c + 0.07);
-  const l = trips(x.legal.filter((m) => fits.some((y) => y.p === kindOf(m.p) && y.sq === m.t)));
+  const l = fits.flatMap(move);
   if (l.length === 1) return { do: 'ask', move: l[0] };
   return l.length > 1 && l.length < 4 ? { do: 'which', moves: l } : null;
 }
 
+/** Igralec je potrdil, kaj je hotel reči: zapomni si, kako je to zvenelo. Vrne, koliko novega se je naučila. */
+export function teach(text: string, piece: Kind, sq: number, lang: Lang): number {
+  const k = BOOK[lang];
+  const { say } = k;
+  const h = sound(text, lang);
+  const parts = [say.men[piece], say.to, say.files[sq & 7], say.ranks[sq >> 3]];
+  const want = parts.join('');
+  if (h.length < 5 || h.length > want.length * 1.7 || apart(h, want) > 0.52) return 0;
+  // poravnava: kateri del slišanega pripada figuri, črki in številki
+  const n = h.length;
+  const m = want.length;
+  const d = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, j) => (i && j ? 0 : (i + j) * 0.8)));
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) d[i][j] = Math.min(d[i - 1][j] + 0.8, d[i][j - 1] + 0.8, d[i - 1][j - 1] + swapCost(h[i - 1], want[j - 1]));
+  const cut = new Array<number>(m + 1).fill(0);
+  for (let i = n, j = m; i > 0 || j > 0; ) {
+    cut[j] = Math.max(cut[j], i);
+    if (i && j && Math.abs(d[i][j] - d[i - 1][j - 1] - swapCost(h[i - 1], want[j - 1])) < 1e-9) i--, j--;
+    else if (j && Math.abs(d[i][j] - d[i][j - 1] - 0.8) < 1e-9) j--;
+    else i--;
+  }
+  const slots: (Slot | null)[] = [`m${piece}`, null, `f${sq & 7}`, `r${sq >> 3}`];
+  const taken = (w: string, s: Slot) => {
+    const lists: [Slot, string[]][] = [...(Object.keys(k.men) as Kind[]).map((p) => [`m${p}`, [...k.men[p], ...mine(lang, `m${p}`)]] as [Slot, string[]]), ...k.files.map((l, i) => [`f${i}`, [...l, ...mine(lang, `f${i}`)]] as [Slot, string[]]), ...k.ranks.map((l, i) => [`r${i}`, [...l, ...mine(lang, `r${i}`)]] as [Slot, string[]])];
+    return lists.some(([q, l]) => q[0] === s[0] && (q !== s || l.includes(w)) && l.includes(w)) || k.fill.includes(w) || Object.values(k.cmd).some((l) => l.includes(w));
+  };
+  let at = 0;
+  let from = 0;
+  let got = 0;
+  parts.forEach((p, i) => {
+    at += p.length;
+    const w = h.slice(from, cut[at]);
+    from = cut[at];
+    const s = slots[i];
+    if (!s || w === p || w.length < (s[0] === 'm' ? 3 : 1) || w.length > p.length + 4 || /\d/.test(w) || taken(w, s)) return;
+    learn(lang, s, w);
+    got++;
+  });
+  return got;
+}
+/** stavki, ki skupaj zajamejo vse figure, črke in številke */
+export const LESSONS: [Kind, number][] = [['p', 8], ['n', 41], ['b', 26], ['r', 59], ['q', 36], ['k', 5], ['p', 54], ['n', 23]];
+
 const same = (a: ChessMove, b: ChessMove) => a.f === b.f && a.t === b.t;
 /** texts: različice slišanega, najverjetnejša prva */
-export function understand(texts: string[], x: Scene, lang: Lang): Answer {
+function inOne(texts: string[], x: Scene, lang: Lang): Answer {
   const list = texts.slice(0, 8).map((t) => one(read(t, lang), x, lang));
   if (!list.length) return { do: 'none' };
   const top = list[0];
@@ -329,6 +408,13 @@ export function understand(texts: string[], x: Scene, lang: Lang): Answer {
   if (good) return good;
   if (top.do === 'hold') return bySound(texts, x, lang) ?? top;
   return bySound(texts, x, lang) ?? list.find((a) => a.do === 'no' || a.do === 'hold' || a.do === 'what') ?? top;
+}
+/** Najprej v izbranem jeziku, potem še v drugem: slovensko in angleško se lahko meša. */
+export function understand(texts: string[], x: Scene, lang: Lang): Answer {
+  const a = inOne(texts, x, lang);
+  if (a.do !== 'none' && a.do !== 'what') return a;
+  const b = inOne(texts, x, lang === 'sl' ? 'en' : 'sl');
+  return b.do === 'play' || b.do === 'no' || b.do === 'which' || b.do === 'promo' || (b.do === 'cmd' && b.cmd !== 'no') ? b : a;
 }
 /** ali je vmesni rezultat že cela, nedvoumna poteza */
 export const whole = (text: string, x: Scene, lang: Lang): ChessMove | null => {

@@ -49,7 +49,7 @@
 .nacini .naslov { font-size: clamp(34px, 11.4vw, 46px); margin: 0 0 -3px -6px; }
 .nacin { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 13px 12px; min-height: 106px; text-align: left; font-weight: 500; line-height: 1.2; transition: transform .1s; } .nacin:active { transform: scale(.985); }
 .nacin h2 { font-size: 20px; line-height: 1.15; margin-bottom: 5px; } .nacin > svg { color: var(--zlato); } .nacin .kmalu { position: absolute; right: 12px; top: 9px; padding: 1px 9px; border-radius: 8px; font-size: 14px; font-weight: 700; color: var(--zlato); background: rgba(10, 7, 5, .55); box-shadow: inset 0 0 0 1px rgba(255, 197, 92, .35); }
-.nacini > .gumb { width: 100%; min-height: 56px; font-size: 17px; }
+.dvoje { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; } .dvoje .gumb, .nacini > .gumb { width: 100%; min-height: 56px; font-size: 17px; }
 
 /* stran enega načina */
 .stran { position: absolute; inset: 0; z-index: 12; overflow: hidden auto; padding: calc(12px + var(--st)) 10px calc(12px + var(--sb)); display: flex; flex-direction: column; align-items: center; gap: 10px; background: #15100d; } .stran::before { content: ''; position: fixed; inset: -20px; background: var(--slika) center / cover no-repeat; filter: blur(9px) brightness(.42); }
@@ -100,7 +100,7 @@
 @media (orientation: landscape) and (max-height: 500px) {
   .karte, .pult.brez .karte, .pult .dejanja { width: 48px; gap: 5px; } .karte { top: calc(66px + var(--st)); } .karte .gumb, .dejanja .gumb { min-height: 44px; padding: 0; } .karte .gumb > span, .dejanja .gumb > span { display: none; }
   .podatki { font-size: 15px; padding: 9px 11px; line-height: 1.12; } .podatki .drugo { display: none; } .stopnja { display: none; }
-  .nacini { grid-template-columns: 1fr 1fr; max-width: 640px; gap: 8px; } .nacini .naslov { grid-column: 1 / -1; font-size: 32px; } .nacin { min-height: 84px; padding: 8px 10px; } .nacin h2 { font-size: 16.5px; } .nacin .medal { zoom: .74; } .nacini > .gumb { min-height: 84px; }
+  .nacini { grid-template-columns: 1fr 1fr; max-width: 640px; gap: 8px; } .nacini .naslov { grid-column: 1 / -1; font-size: 32px; } .nacin { min-height: 84px; padding: 8px 10px; } .nacin h2 { font-size: 16.5px; } .nacin .medal { zoom: .74; } .dvoje { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; } .dvoje .gumb, .nacini > .gumb, .dvoje .gumb { min-height: 84px; }
   .okno { width: min(100%, 620px); max-width: none; } .pregled { left: 8px; transform: none; width: 236px; } .pregled .s { font-size: 14px; }
 }
 .mreza-ovoj { max-height: 46dvh; overflow: hidden auto; display: grid; gap: 14px; margin: 0 -6px; padding: 0 6px; } .mreza-ovoj .mreza { max-height: none; overflow: visible; padding: 0; }
@@ -136,7 +136,7 @@
   & .gumb:disabled { opacity: .5; } & .gumb:active { transform: translateY(3px); }
   & .nacin h2, & .plosca h2, & .podatki h2, & .stikalo b, & .navodila b, & .igralec .t > b, & .glava h2, & .stran .vrsta h2 { font-family: 'Alegreya Sans', system-ui, sans-serif; font-weight: 700; letter-spacing: 0; }
   & .nacin h2 { font-size: 24px; margin-bottom: 3px; } & .plosca h2 { font-size: 22px; } & .podatki h2 { font-size: 20px; } & .stikalo b, & .navodila b { font-size: 18.5px; } & .igralec .t > b { font-size: 18px; } & .glava h2, & .stran .vrsta h2 { font-size: 30px; }
-  & .nacin { font-size: 17.5px; } & .nacini > .gumb { font-size: 20px; } & .karte .gumb { font-size: 16.5px; } & .dejanja .gumb { font-size: 18px; } & .izbira .gumb { font-size: 17.5px; } & .pregled .keys .gumb { font-size: 16px; }
+  & .nacin { font-size: 17.5px; } & .dvoje { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; } .dvoje .gumb, .nacini > .gumb { font-size: 20px; } & .karte .gumb { font-size: 16.5px; } & .dejanja .gumb { font-size: 18px; } & .izbira .gumb { font-size: 17.5px; } & .pregled .keys .gumb { font-size: 16px; }
   & .st.medal { border-radius: 50%; background: #2a2420; box-shadow: 0 0 0 1.5px rgba(255, 212, 138, .4), 0 3px 8px rgba(0, 0, 0, .5); } & .medal img { inset: 4%; width: 92%; height: 92%; }
   & .stevila > div, & .mreza button { background: rgba(8, 6, 5, .4); border-radius: 11px; } & .stevila b { font-family: 'Alegreya Sans', sans-serif; font-weight: 700; font-size: 26px; }
   & .st.tir { border-radius: 16px; background: #14100d; box-shadow: inset 0 0 0 1.5px rgba(255, 226, 180, .34); } & .tir > em .st { background: #fff2d6; box-shadow: 0 2px 4px rgba(0, 0, 0, .6); } & .tir > i { box-shadow: none; }
@@ -157,3 +157,17 @@
 @media (orientation: landscape) { .mik.zgornji { display: inline-flex; } .mik.spodnji { display: none; } .dejanja.glas { grid-template-columns: 1fr; } .figure { grid-template-columns: 1fr 1fr; } }
 @media (prefers-reduced-motion: reduce) { .mik.on::before { animation: none; } }
 @media (orientation: landscape) { .spoznaj .okno { width: min(100%, 780px); max-width: 780px; } .spoznaj .figure { gap: 4px 12px; } }
+.koraki { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; font-size: 14px; font-weight: 500; text-align: center; color: var(--tih); } .koraki span { padding-top: 7px; border-top: 4px solid rgba(255, 240, 210, .16); border-radius: 2px; } .koraki .da { border-color: #63c98a; color: #bfe9cd; }
+.ucenje { display: grid; gap: 9px; padding: 13px 14px; border-radius: 13px; background: rgba(8, 6, 5, .38); font-weight: 500; } .ucenje > b { font-size: 29px; line-height: 1.1; color: #ffcb66; } .ucenje .tiho { margin: -4px 0; justify-self: start; padding: 0; }
+
+/* ── studio s figurami ── */
+.studio { position: fixed; inset: 0; z-index: 44; background: #050b14; overflow: hidden; animation: okno .3s; } .studio .platno { position: absolute; inset: 0; cursor: grab; touch-action: none; } .studio .platno:active { cursor: grabbing; }
+.studio .vrh { position: relative; z-index: 2; pointer-events: none; padding-bottom: 8px; } .studio .vrh button { pointer-events: auto; } .barva { width: 17px; height: 17px; border-radius: 50%; display: inline-block; background: #26221f; box-shadow: 0 0 0 2px rgba(35, 25, 16, .4); margin-right: 9px; vertical-align: -2px; } .barva.bela { background: #e7d3a6; }
+.listaj { position: absolute; z-index: 2; top: 31%; width: 52px; height: 84px; display: grid; place-items: center; color: #d9ecff; filter: drop-shadow(0 2px 5px #000); } .listaj.levo { left: 0; } .listaj.desno { right: 0; }
+.kartoteka { position: absolute; z-index: 2; inset: auto 0 0; padding: 26px 14px calc(12px + var(--sb)); display: grid; gap: 9px; background: linear-gradient(transparent, rgba(5, 11, 20, .9) 34px, rgba(5, 11, 20, .97)); font-weight: 500; }
+.kartoteka .ime { display: flex; align-items: center; justify-content: space-between; } .kartoteka h1 { font: 900 38px/1 Cinzel, serif; color: #ffcb66; letter-spacing: .02em; } .kartoteka > p { min-height: 2.44em; }
+.podatki-f { display: grid; grid-template-columns: 104px 1fr; gap: 14px; align-items: center; } .gibanje { width: 104px; height: 104px; border-radius: 8px; box-shadow: 0 0 0 1px rgba(180, 220, 255, .3); } .podatki-f dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 16px; line-height: 1.16; } .podatki-f dt { color: #93b9d8; } .podatki-f dd { color: var(--napis); }
+.vrsta-f { display: flex; justify-content: space-between; } .vrsta-f button { padding: 4px 2px; border-radius: 50%; }
+@media (orientation: landscape) { .kartoteka { inset: 0 0 0 auto; width: clamp(320px, 34vw, 430px); align-content: center; padding: 16px 20px; gap: clamp(7px, 1.8dvh, 16px); background: linear-gradient(90deg, transparent, rgba(5, 11, 20, .9) 40px, rgba(5, 11, 20, .97)); padding-left: 44px; } .studio .vrh { width: calc(100% - clamp(320px, 34vw, 430px)); } .listaj { top: 40%; } .listaj.desno { right: clamp(320px, 34vw, 430px); } }
+@media (orientation: landscape) and (max-height: 500px) { .kartoteka h1 { font-size: 27px; } .kartoteka { font-size: 15px; } .podatki-f { grid-template-columns: 84px 1fr; } .gibanje { width: 84px; height: 84px; } .podatki-f dl { font-size: 14px; gap: 2px 9px; } .vrsta-f .medal { zoom: .8; } .kartoteka .gumb { min-height: 42px; } }
+@media (orientation: portrait) and (max-height: 740px) { .kartoteka { gap: 6px; padding-top: 22px; } .kartoteka h1 { font-size: 30px; } .podatki-f { grid-template-columns: 82px 1fr; } .gibanje { width: 82px; height: 82px; } .podatki-f dl { font-size: 14.5px; gap: 2px 10px; } .vrsta-f .medal { zoom: .85; } .kartoteka .gumb { min-height: 44px; } .kartoteka > p { font-size: 15.5px; } }

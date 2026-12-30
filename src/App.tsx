@@ -20,6 +20,7 @@ const load = {
 };
 const ChessPuzzles = lazy(() => load.puzzles().then((m) => ({ default: m.ChessPuzzles })));
 const DartsGame = lazy(() => load.darts().then((m) => ({ default: m.DartsGame })));
+const Studio = lazy(() => import('./games/chess/studio/Studio'));
 const ChessGame = lazy(() => load.chess().then((m) => ({ default: m.ChessGame })));
 
 type Play = 'chess' | 'puzzles' | 'darts';
@@ -47,6 +48,7 @@ export default function App() {
   const [friends, setFriends] = useState(false);
   const [resume, setResume] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [meet, setMeet] = useState(false);
   const [snd, setSnd] = useState(() => Snd.isEnabled());
   const [profile, setProfile] = useState<ClubProfile>(() => Progress.getProfile());
   const [shopOn, setShopOn] = useState(false);
@@ -142,7 +144,10 @@ export default function App() {
               {m.id === 'army' && <span className="kmalu">{L('Kmalu', 'Soon')}</span>}
             </Stone>
           ))}
-          <Gumb icon={<Puzzle size={22} />} onClick={() => start('puzzles')}>{L('Uganke', 'Puzzles')}</Gumb>
+          <div className="dvoje">
+            <Gumb icon={<Crown size={22} />} onClick={() => setMeet(true)}>{L('Figure', 'Pieces')}</Gumb>
+            <Gumb icon={<Puzzle size={22} />} onClick={() => start('puzzles')}>{L('Uganke', 'Puzzles')}</Gumb>
+          </div>
         </div>
       </main>
 
@@ -151,6 +156,8 @@ export default function App() {
           <NacinStran key={page} lang={lang} mode={page} onBack={() => setPage(null)} onPlay={(f, old) => start('chess', f, old)} />
         </div>
       )}
+
+      {meet && <Suspense fallback={null}><Studio lang={lang} onClose={() => setMeet(false)} /></Suspense>}
 
       {settings && (
         <div className="kamen">

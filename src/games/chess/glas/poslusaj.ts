@@ -15,6 +15,10 @@ interface Rec {
   onend: (() => void) | null;
   onresult: ((e: { resultIndex: number; results: { length: number; [i: number]: Result } }) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
+  onaudiostart: (() => void) | null;
+  onsoundstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
+  onnomatch: (() => void) | null;
 }
 const Maker = (): (new () => Rec) | undefined => {
   const w = window as unknown as { SpeechRecognition?: new () => Rec; webkitSpeechRecognition?: new () => Rec };
@@ -23,15 +27,32 @@ const Maker = (): (new () => Rec) | undefined => {
 export const canListen = (): boolean => !!Maker();
 const ua = navigator.userAgent;
 const APPLE = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+export const EDGE = /Edg\//.test(ua);
+export const BROWSER = EDGE ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox/.test(ua) ? 'Firefox' : /SamsungBrowser/.test(ua) ? 'Samsung' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '?';
 const PHONE = APPLE || /Android/.test(ua);
 
 /** off: ne posluša, on: posluša, sleep: utihnil po dolgi tišini, ostalo so napake */
-export type EarState = 'off' | 'on' | 'sleep' | 'denied' | 'net' | 'lang' | 'mic';
+export type EarState = 'off' | 'on' | 'sleep' | 'denied' | 'net' | 'lang' | 'mic' | 'dead' | 'edge';
+/** do kod pride zvok: 1 mikrofon je odprt, 2 sliši zvok, 3 sliši govor, 4 dobi besedilo */
+export type Step = 0 | 1 | 2 | 3 | 4;
 /** kar je igra slišala, za preizkus */
-export const earLog: string[] = [];
+const LOG = 'raka-glas-slisano';
+export let earLog: string[] = [];
+try {
+  earLog = JSON.parse(localStorage.getItem(LOG) || '[]');
+} catch {
+  /* prazen */
+}
 export const note = (t: string) => {
+  if (!import.meta.env.VITE_TEST) return;
+  if (earLog[earLog.length - 1] === t) return;
   earLog.push(t);
-  if (earLog.length > 40) earLog.shift();
+  if (earLog.length > 60) earLog.shift();
+  try {
+    localStorage.setItem(LOG, JSON.stringify(earLog));
+  } catch {
+    /* samo do osvežitve */
+  }
 };
 
 export class Ear {
@@ -41,6 +62,8 @@ export class Ear {
   private timer = 0;
   private empty = 0;
   private code: string;
+  private guard = 0;
+  onStep: (s: Step) => void = () => undefined;
   /** Applov prepoznavalnik slovenščine nima; hrvaški sliši ista imena figur in polj */
   private spare: string | null;
 
@@ -83,8 +106,9 @@ export class Ear {
   private drop(): void {
     const r = this.rec;
     this.rec = null;
+    clearTimeout(this.guard);
     if (r) {
-      r.onstart = r.onend = r.onresult = r.onerror = null;
+      r.onstart = r.onend = r.onresult = r.onerror = r.onaudiostart = r.onsoundstart = r.onspeechstart = r.onnomatch = null;
       try {
         r.abort();
       } catch {
@@ -106,11 +130,32 @@ export class Ear {
     let any = false;
     let last = '';
     let bad: string | null = null;
-    r.onstart = () => this.set('on');
+    let step: Step = 0;
+    const reach = (n: Step) => {
+      if (n > step) step = n;
+      this.onStep(step);
+    };
+    // nekateri brskalniki se ne oglasijo niti z napako
+    this.guard = window.setTimeout(() => {
+      if (this.rec !== r || this.state === 'on') return;
+      note(`! brez odziva (${BROWSER}, ${this.code})`);
+      this.drop();
+      this.set(EDGE ? 'edge' : 'dead');
+    }, 20000);
+    r.onstart = () => {
+      clearTimeout(this.guard);
+      note(`začetek (${BROWSER}, ${this.code})`);
+      this.set('on');
+    };
+    r.onaudiostart = () => reach(1);
+    r.onsoundstart = () => reach(2);
+    r.onspeechstart = () => reach(3);
+    r.onnomatch = () => note('govor brez besedila');
     r.onresult = (e) => {
       if (this.rec !== r) return;
       any = true;
       this.empty = 0;
+      reach(4);
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const x = e.results[i];
         const alts = Array.from({ length: x.length }, (_, k) => x[k].transcript.trim()).filter(Boolean);
@@ -122,13 +167,14 @@ export class Ear {
       }
     };
     r.onerror = (e) => {
-      note(`! ${e.error} (${this.code})`);
+      note(`! ${e.error} (${BROWSER}, ${this.code}, korak ${step})`);
       if (e.error === 'no-speech' || e.error === 'aborted') return;
       bad = e.error;
     };
     r.onend = () => {
       if (this.rec !== r) return;
       this.rec = null;
+      clearTimeout(this.guard);
       // nekateri telefoni končajo brez dokončnega rezultata
       if (last && !bad) {
         note(`${last} (nedokončano)`);
@@ -139,7 +185,7 @@ export class Ear {
         this.spare = null;
         bad = null;
       }
-      if (bad) return this.set(bad === 'network' ? 'net' : bad === 'audio-capture' ? 'mic' : bad === 'language-not-supported' ? 'lang' : 'denied');
+      if (bad) return this.set(EDGE && bad !== 'not-allowed' ? 'edge' : bad === 'network' ? 'net' : bad === 'audio-capture' ? 'mic' : bad === 'language-not-supported' ? 'lang' : 'denied');
       if (!any) this.empty++;
       // telefon ob vsakem začetku zapiska, zato po nekaj tihih poskusih počaka na dotik
       if (this.empty >= (PHONE ? 5 : Date.now() - t0 < 1500 ? 6 : 40)) return this.set('sleep');

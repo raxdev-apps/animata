@@ -1,18 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Volume2, X } from 'lucide-react';
+import { Mic, MicOff, X } from 'lucide-react';
 import type { Lang } from '../../../engine/i18n';
-import { Gumb, Ikona, Medaljon, Okno, Stikalo } from '../../../ui/kamen/Kamen';
+import { Gumb, Ikona, Okno, Stikalo } from '../../../ui/kamen/Kamen';
 import { Snd } from '../../../engine/sound';
 import { tap } from '../../../ui/ui';
 import { BIO } from '../pieceInfo';
-import { Kind, read } from './govor';
-import { hush, loadVoice, say } from './povej';
-import { askMic, canListen, Ear, earLog, EarState } from './poslusaj';
+import { LESSONS, read, squareName, teach } from './govor';
+import { learned, unlearn } from './moj';
+import { loadVoice } from './povej';
+import { askMic, BROWSER, canListen, Ear, earLog, EarState, Step } from './poslusaj';
 
 export const EAR_TEXT: Record<Exclude<EarState, 'off' | 'on'>, [string, string]> = {
   sleep: ['Dotakni se mikrofona in povej potezo.', 'Tap the microphone and say your move.'],
   denied: ['Mikrofon ni dovoljen. Dovoli ga v brskalniku ob naslovu strani.', 'The microphone is blocked. Allow it in the browser, next to the page address.'],
-  net: ['Za poslušanje je potreben internet.', 'Listening needs an internet connection.'],
+  net: ['Brskalnik ne doseže storitve za govor. Preveri internet ali odpri igro v Chromu.', 'The browser cannot reach its speech service. Check the internet or open the game in Chrome.'],
+  dead: ['Brskalnik se ne odziva. Dovoli mikrofon ob naslovu strani in jo osveži.', 'The browser does not respond. Allow the microphone next to the address and reload.'],
+  edge: ['Edge trenutno ne prepozna govora. Odpri igro v Chromu.', 'Edge cannot recognise speech right now. Open the game in Chrome.'],
   lang: ['Ta brskalnik ne posluša. Odpri igro v Chromu.', 'This browser cannot listen. Open the game in Chrome.'],
   mic: ['Mikrofona ne najdem.', 'No microphone found.'],
 };
@@ -51,59 +54,85 @@ export const StikaloGlasu: React.FC<{ lang: Lang; on: boolean; onChange: (v: boo
   );
 };
 
-const MEN: Kind[] = ['k', 'q', 'r', 'b', 'n', 'p'];
-/** Predstavitev figur: kako je komu ime, kako se premika in vaja za mikrofon. */
-export const SpoznajFigure: React.FC<{ lang: Lang; side: 'w' | 'k'; onClose: () => void }> = ({ lang, side, onClose }) => {
+/** Preizkus mikrofona, učenje govora in seznam ukazov. */
+export const GlasOkno: React.FC<{ lang: Lang; onClose: () => void }> = ({ lang, onClose }) => {
   const i = lang === 'sl' ? 0 : 1;
   const L = (a: string, b: string) => (i ? b : a);
-  const [who, setWho] = useState<Kind | null>(null);
   const [state, setState] = useState<EarState>('off');
+  const [step, setStep] = useState<Step>(0);
   const [heard, setHeard] = useState('');
-  const [practice, setPractice] = useState(false);
+  const [on, setOn] = useState(false);
+  const [n, setN] = useState(-1);
+  const [count, setCount] = useState(() => learned(lang));
+  const at = useRef(n);
+  at.current = n;
   const ear = useRef<Ear | null>(null);
   useEffect(() => {
-    if (!practice) return;
-    const e = new Ear(lang, (texts) => {
-      const h = texts.map((t) => read(t, lang)).find((x) => x.men.length);
+    if (!on) return;
+    const e = new Ear(lang, (texts, final) => {
       setHeard(texts[0]);
-      if (h) setWho(h.men[0]);
+      const k = at.current;
+      if (!final || k < 0) return;
+      const [piece, sq] = LESSONS[k];
+      const h = read(texts[0], lang);
+      const right = h.men[0] === piece && h.squares[0] === sq;
+      if (!right) texts.slice(0, 3).forEach((t) => teach(t, piece, sq, lang));
+      setCount(learned(lang));
+      // tudi če ni slišal pravilno, si je zapomnil, kako zveni
+      Snd.select();
+      setN(k + 1 < LESSONS.length ? k + 1 : -2);
+      setHeard('');
+      e.reset();
     }, setState);
+    e.onStep = (s) => setStep((x) => (s > x ? s : x));
     ear.current = e;
     e.want(true);
     return () => e.end();
-  }, [practice, lang]);
-  useEffect(() => () => hush(), []);
-  const tell = (k: Kind) => {
-    tap();
+  }, [on, lang]);
+  const mic = () => {
     Snd.init();
-    setPractice(false);
-    setState('off');
-    setWho(k);
-    void say(lang, [k, `b${k}`]);
+    if (on && state === 'on') {
+      setOn(false);
+      setState('off');
+    } else if (on) ear.current?.wake();
+    else {
+      setHeard('');
+      setOn(true);
+    }
   };
+  const line = n >= 0 ? `${BIO[LESSONS[n][0]].name[i]} ${L('na', 'to')} ${squareName(LESSONS[n][1])}` : '';
+  const bad = on && state !== 'on' && state !== 'off' ? EAR_TEXT[state][i] : '';
+  const STEPS = [L('mikrofon', 'microphone'), L('zvok', 'sound'), L('govor', 'speech'), L('besedilo', 'text')];
   return (
-    <Okno label={L('Spoznaj figure', 'Meet the pieces')} onClose={onClose} className="spoznaj">
+    <Okno label={L('Glasovni ukazi', 'Voice commands')} onClose={onClose} className="spoznaj">
       <div className="glava">
-        <h2>{L('Spoznaj figure', 'Meet the pieces')}</h2>
+        <h2>{L('Glasovni ukazi', 'Voice commands')}</h2>
         <Ikona label={L('Zapri', 'Close')} onClick={onClose}><X size={24} /></Ikona>
       </div>
-      <div className="figure">
-        {MEN.map((k) => (
-          <button type="button" key={k} className={who === k ? 'on' : ''} onClick={() => tell(k)}>
-            <Medaljon who={`${side}${k}`} size={58} on={who === k} />
-            <span><b>{BIO[k].name[i]}</b>{BIO[k].move[i]}</span>
-            <Volume2 size={20} />
-          </button>
-        ))}
-      </div>
-      {canListen() && (
-        <div className="vaja">
-          <MikGumb lang={lang} state={practice ? state : 'off'} onClick={() => (practice && state === 'on' ? (setPractice(false), setState('off')) : practice ? ear.current?.wake() : (hush(), setHeard(''), setPractice(true)))} />
-          <p role="status">
-            {practice && state !== 'on' && state !== 'off' ? EAR_TEXT[state][i] : practice ? (heard ? <>{L('Slišim: ', 'I hear: ')}<b>{heard}</b></> : L('Poslušam. Povej ime figure.', 'Listening. Say the name of a piece.')) : L('Vaja: dotakni se mikrofona in povej ime figure.', 'Practice: tap the microphone and say the name of a piece.')}
-          </p>
-        </div>
-      )}
+      {canListen() ? (
+        <>
+          <div className="vaja">
+            <MikGumb lang={lang} state={on ? state : 'off'} onClick={mic} />
+            <p role="status">{bad || (!on ? L('Dotakni se mikrofona in povej potezo.', 'Tap the microphone and say a move.') : heard ? <>{L('Slišim: ', 'I hear: ')}<b className="slisi">{heard}</b></> : state === 'on' ? L('Poslušam …', 'Listening …') : L('Čakam na dovoljenje za mikrofon …', 'Waiting for microphone permission …'))}</p>
+          </div>
+          <div className="koraki" aria-hidden="true">{STEPS.map((t, k) => <span key={t} className={step > k ? 'da' : ''}>{t}</span>)}</div>
+          <div className="ucenje">
+            {n >= 0 ? (
+              <>
+                <span>{L('Povej', 'Say')} ({n + 1}/{LESSONS.length})</span>
+                <b>{line}</b>
+                <button type="button" className="tiho" onClick={() => { tap(); setN(n + 1 < LESSONS.length ? n + 1 : -2); }}>{L('Preskoči', 'Skip')}</button>
+              </>
+            ) : (
+              <>
+                <span>{n === -2 ? L('Končano. Igra zdaj pozna tvoj govor.', 'Done. The game now knows your voice.') : L('Govoriš po domače? Preberi osem potez in igra si zapomni, kako jih izgovoriš.', 'Do you have an accent? Read eight moves and the game remembers how you say them.')}</span>
+                <Gumb onClick={() => { Snd.init(); setHeard(''); setN(0); setOn(true); if (on && state !== 'on') ear.current?.wake(); }}>{n === -2 || count ? L('Nauči igro znova', 'Teach it again') : L('Nauči igro svoj govor', 'Teach the game your voice')}</Gumb>
+                {count > 0 && <button type="button" className="tiho" onClick={() => { tap(); unlearn(lang); setCount(0); setN(-1); }}>{L('Pozabi naučeno', 'Forget what it learned')}</button>}
+              </>
+            )}
+          </div>
+        </>
+      ) : <p>{EAR_TEXT.lang[i]}</p>}
       <ul className="ukazi">
         {(i
           ? [['pawn to E4', 'a move'], ['knight takes bishop', 'a capture'], ['E2 to E4', 'from one square to another'], ['castle kingside', 'king and rook'], ['undo, hint', 'help']]
@@ -112,7 +141,7 @@ export const SpoznajFigure: React.FC<{ lang: Lang; side: 'w' | 'k'; onClose: () 
       </ul>
       <p className="mali">{L('Če črke ne sliši dobro, povej besedo: Ankaran, Bled, Celje, Drava, Evropa, Fala, Gorica, Hrastnik. Na primer »kmet na Evropa štiri«.', 'If a letter is misheard, say a word instead: alpha, bravo, charlie, delta, echo, foxtrot, golf, hotel.')}</p>
       <p className="mali">{L('Govor prepozna brskalnik, pri tem lahko zvok pošlje svojemu ponudniku. Igra posnetkov ne shranjuje.', 'Your browser recognises the speech and may send the sound to its provider. The game stores no recordings.')}</p>
-      <p className="mali">{L('Slovenski glas igre: Piper, govorna zbirka ARTUR (CC BY 4.0).', 'English voice of the game: Piper, LJ Speech (public domain).')}</p>
+      <Slisano sl={!i} />
     </Okno>
   );
 };
@@ -121,7 +150,7 @@ export const SpoznajFigure: React.FC<{ lang: Lang; side: 'w' | 'k'; onClose: () 
 export const Slisano: React.FC<{ sl: boolean }> = ({ sl }) => {
   const [ok, setOk] = useState(false);
   if (!import.meta.env.VITE_TEST) return null;
-  const t = earLog.join('\n');
+  const t = `${BROWSER}\n${earLog.join('\n')}`;
   return (
     <div className="niz">
       <b className="mali">{sl ? 'Preizkus: kaj je igra slišala' : 'Test: what the game heard'}</b>

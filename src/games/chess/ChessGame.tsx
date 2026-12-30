@@ -14,7 +14,7 @@ import { chessTalk } from './chessTalk';
 import { CHESS_KEY, CHESS_SAVE, ChessConfig, KIND_NAME, loadChess, MODE_NAME, tidy } from './config';
 import { engine } from './engineClient';
 import { EAR_TEXT, MikGumb, Slisano, StikaloGlasu } from './glas/Glas';
-import { Answer, Kind, squareName, understand, whole } from './glas/govor';
+import { Answer, Kind, squareName, teach, understand, whole } from './glas/govor';
 import { canListen, Ear, EarState } from './glas/poslusaj';
 import { hush, loadVoice, say as tell } from './glas/povej';
 import { Card, CARD_TEXT, CARDS, canSwap, doSwap, enchant, leaps, MagicTurn } from './magic';
@@ -137,6 +137,8 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   const askRef = useRef(ask);
   askRef.current = ask;
   const [note, setNote] = useState<{ h: string; t: string } | null>(null);
+  /** slišano, ki ga igra ni razumela takoj: ko igralec pokaže pravo potezo, si zapomni izgovorjavo */
+  const missed = useRef<{ t: string[]; at: number } | null>(null);
   const held = useRef<{ piece?: Kind; from?: number; at: number } | null>(null);
   /** dokler igra govori, ne posluša same sebe */
   const [loud, setLoud] = useState(false);
@@ -227,6 +229,9 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     const x = g.current;
     const by = x.s.t;
     const my = token.current;
+    const lost = missed.current;
+    missed.current = null;
+    if (lost && human(by) && !m.castle && Date.now() - lost.at < 12000) lost.t.slice(0, 3).forEach((t) => teach(t, m.p.toLowerCase() as Kind, m.t, lang));
     busy.current = true;
     clearSel();
     forget();
@@ -519,7 +524,13 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     const h = held.current && Date.now() - held.current.at < 9000 ? held.current : undefined;
     const open = promo ? { moves: promo, promo: true } : askRef.current ? { moves: askRef.current.moves, move: askRef.current.moves.length === 1 ? askRef.current.moves[0] : undefined } : undefined;
     const at = { s: g.current.s, legal: options(), held: h, open };
-    if (final) return answerRef.current(understand(texts, at, lang));
+    if (final) {
+      const a = understand(texts, at, lang);
+      if (a.do === 'ask' || a.do === 'which' || a.do === 'what' || a.do === 'none' || a.do === 'hold') {
+        if (!askRef.current) missed.current = { t: texts, at: Date.now() };
+      } else if (a.do !== 'play' || !askRef.current) missed.current = null;
+      return answerRef.current(a);
+    }
     // cela poteza je že jasna: ne čaka na konec poslušanja
     const m = whole(texts[0], at, lang);
     const key = m ? `${m.f}-${m.t}` : '';
