@@ -1,19 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Eye, Lightbulb, MoveUpRight, Shield, Snowflake, Undo2 } from 'lucide-react';
+import { ArrowLeftRight, Eye, Flame, House, Lightbulb, Menu, MoveUpRight, RotateCcw, Shield, Snowflake, Swords, Undo2, X } from 'lucide-react';
+import { Zn } from '../../components/Zn';
 import { Lang } from '../../engine/i18n';
 import { Progress } from '../../engine/progression';
-import { FaceSpec, RIVALS, rivalShort } from '../../engine/rivals';
+import { RIVALS, rivalName, rivalShort } from '../../engine/rivals';
 import { Snd } from '../../engine/sound';
-import { Big, buzz, EndInfo, EndSheet, Field, firstUnbeaten, loadCfg, MatchSheet, RivalPick, Round, saveCfg, Seg, Sheet, Side, tap, TopBar, useHint } from '../../ui/ui';
-import { YOU } from '../../ui/Face';
+import { buzz, Confetti, EndInfo, loadCfg, saveCfg, tap, useHint } from '../../ui/ui';
+import { Gumb, Ikona, Izbira, Medaljon, Naslov, Okno, Portrait, RIVAL_FACE, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kamen';
 import { Level, RATING, uciStr } from './brain';
 import { applyMove, attacked, ChessMove, ChessState, GLYPH, inCheck, initialChess, insufficientMaterial, isW, kingSq, legalMoves, posKey } from './chessEngine';
 import { ChessCamPreset, ChessScene3D } from './ChessScene3D';
 import { chessTalk } from './chessTalk';
-import { CHESS_KEY, CHESS_SAVE, ChessConfig, KIND_NAME, KIND_SAY, loadChess, MAGIC_SAY, tidy } from './config';
+import { CHESS_KEY, CHESS_SAVE, ChessConfig, KIND_NAME, loadChess, MODE_NAME, tidy } from './config';
 import { engine } from './engineClient';
 import { Card, CARD_TEXT, CARDS, canSwap, doSwap, enchant, leaps, MagicTurn } from './magic';
-import { factsOf, movesOf, PieceInfo } from './pieceInfo';
+import { MalaPlosca } from './MalaPlosca';
+import { BIO, factsOf, movesOf, PieceInfo } from './pieceInfo';
 import { Review } from './Review';
 
 type Col = 'w' | 'b';
@@ -40,13 +42,9 @@ interface Game {
   practice: boolean;
 }
 const NO = { ice: -1, shield: -1, leap: false, a: -1 };
-const ICON: Record<Card, React.ReactNode> = { ice: <Snowflake size={22} />, shield: <Shield size={22} />, leap: <MoveUpRight size={22} />, swap: <ArrowLeftRight size={22} /> };
+const ICON: Record<Card, React.ReactNode> = { ice: <Snowflake size={20} />, shield: <Shield size={20} />, leap: <MoveUpRight size={20} />, swap: <ArrowLeftRight size={20} /> };
 const WORTH: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
-const BLACK: FaceSpec = { ...YOU, bg: '#7fb0e8', hair: '#c9571e', style: 'curly' };
 const VIEW_KEY = 'raka-chess-view';
-
-/** koliko prostora spodaj vzamejo karte in gumbi */
-const bottom = (c: ChessConfig) => (!c.magic ? 0 : c.kind === 'clock' ? 150 : 205);
 
 const fresh = (c: ChessConfig, s = initialChess()): Game => ({
   s,
@@ -81,16 +79,18 @@ const time = (ms: number): string => {
 interface Props {
   lang: Lang;
   friends?: boolean;
+  /** nadaljuj shranjeno partijo namesto nove */
+  resume?: boolean;
   onHome: () => void;
 }
 
-export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) => {
+export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = false, onHome }) => {
   const sl = lang === 'sl';
   const L = (a: string, b: string) => (sl ? a : b);
   const mount = useRef<HTMLDivElement>(null);
   const scene = useRef<ChessScene3D | null>(null);
 
-  const [cfg, setCfg] = useState<ChessConfig>(() => ({ ...loadChess(), lvl: (firstUnbeaten(RIVALS.chess) + 1) as Level, vs: friends ? 'friends' : 'ai' }));
+  const [cfg, setCfg] = useState<ChessConfig>(() => ({ ...loadChess(), vs: friends ? 'friends' : 'ai' }));
   const c = useRef(cfg);
   c.current = cfg;
   const g = useRef<Game>(fresh(cfg));
@@ -109,7 +109,12 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
   const [menu, setMenu] = useState(false);
   const menuRef = useRef(menu);
   menuRef.current = menu;
+  const [tab, setTab] = useState<'game' | 'view' | 'sound'>('game');
+  const [snd, setSnd] = useState(() => Snd.isEnabled());
   const [draft, setDraft] = useState(cfg);
+  /** oznake za malo šahovnico, enake kot na veliki */
+  const signs = useRef({ danger: [] as number[], pick: [] as number[], ice: [] as number[], shield: [] as number[] });
+  const dock = useRef<HTMLDivElement>(null);
   const [hint, hintDone] = useHint('chess-2');
   const [promo, setPromo] = useState<ChessMove[] | null>(null);
   const [end, setEnd] = useState<EndInfo | null>(null);
@@ -154,7 +159,10 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
     const foe = who.current >= 0 && s.b[who.current] !== '.' && isW(s.b[who.current]) !== (s.t === 'w');
     if (foe && sel.current < 0 && !act.current) scene.current?.updateMarkers(s, who.current, movesOf(s, who.current), last, danger, pick, true);
     else scene.current?.updateMarkers(s, act.current === 'swap' ? p.a : sel.current, selMoves.current, last, danger, pick);
-    scene.current?.setMagic([s.fz ?? -1, p.ice].filter((x) => x >= 0), [s.sh ?? -1, p.shield].filter((x) => x >= 0));
+    const ice = [s.fz ?? -1, p.ice].filter((x) => x >= 0);
+    const shield = [s.sh ?? -1, p.shield].filter((x) => x >= 0);
+    scene.current?.setMagic(ice, shield);
+    signs.current = { danger, pick, ice, shield };
   };
   const sync = () => {
     scene.current?.syncBoard(g.current.s, sel.current, selMoves.current, g.current.last, flip());
@@ -309,7 +317,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
       if (elo) stats.push([L('rejting', 'rating'), elo.now], [L('sprememba', 'change'), `${elo.diff >= 0 ? '+' : '−'}${Math.abs(elo.diff)}`]);
       setEnd({
         outcome: ai ? outcome : 'local',
-        title: !winner ? L('Remi', 'Draw') : ai ? (outcome === 'win' ? L('Zmaga!', 'You win!') : L(`${rv.slS} zmaga`, `${rv.enS} wins`)) : winner === 'w' ? L('Beli zmaga', 'White wins') : L('Črni zmaga', 'Black wins'),
+        title: !winner ? L('Remi', 'Draw') : ai ? (outcome === 'win' ? L('Zmaga!', 'You win!') : L('Poraz', 'Defeat')) : winner === 'w' ? L('Beli zmaga', 'White wins') : L('Črni zmaga', 'Black wins'),
         text,
         reward,
         stats: ai ? stats : undefined,
@@ -412,7 +420,6 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
     setThinking(false);
     setSay('');
     scene.current?.setArrows([]);
-    scene.current?.setBottom(bottom(next));
     sync();
     store();
     render();
@@ -439,7 +446,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
     } catch {
       saved = null;
     }
-    if (saved?.g?.hist?.length && saved.cfg.kind === cfg.kind && saved.cfg.vs === cfg.vs && !!saved.cfg.magic === !!cfg.magic) {
+    if (resume && saved?.g?.hist?.length) {
       begin(saved.cfg, saved.g);
       flash(L('Nadaljujeva', 'Welcome back'), 'gold', L('Partija je tam, kjer si jo pustil', 'Your game is where you left it'), 1700);
     } else begin(cfg);
@@ -451,6 +458,19 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // šahovnica se umakne nad pult, kolikor je ta visok
+  useEffect(() => {
+    if (!dock.current || review) return;
+    const fit = () => {
+      const d = dock.current;
+      if (d) scene.current?.setBottom(window.innerWidth > window.innerHeight ? 0 : d.offsetHeight + 6);
+    };
+    const o = new ResizeObserver(fit);
+    o.observe(dock.current);
+    fit();
+    return () => o.disconnect();
+  }, [review, end]);
 
   // ura teče samo med igro; meni jo proti rivalu ustavi
   useEffect(() => {
@@ -565,140 +585,168 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
   const a = act.current;
   const p = pend.current;
   const aimed = (a === 'ice' && p.ice >= 0) || (a === 'shield' && p.shield >= 0);
-  const card = who.current >= 0 && cfg.info !== false && myTurn && !busy.current ? factsOf(x.s, who.current, isW(x.s.b[who.current]) === (turn === 'w') ? options().filter((m) => m.f === who.current) : undefined) : null;
+  const mine = who.current >= 0 && x.s.b[who.current] !== '.' && isW(x.s.b[who.current]) === (turn === 'w');
+  const card = who.current >= 0 && cfg.info !== false && myTurn && !busy.current ? factsOf(x.s, who.current, mine ? options().filter((m) => m.f === who.current) : undefined) : null;
   // odigrana karta ni običajna poteza, zato takšne partije analiza ne zna brati
   const spent = cfg.magic && x.cards.w.length + x.cards.b.length < CARDS.length * 2;
   const canGiveUp = live && ai && x.hist.length >= 2 && !x.practice;
+  const mini = cfg.mini !== false && view !== 'overhead';
+  const foeShown = who.current >= 0 && !mine && sel.current < 0 && !a;
+  const face = (k: Col): Portrait => (ai && k === foe ? `${k === 'w' ? 'w' : 'k'}${RIVAL_FACE[cfg.lvl - 1]}` : k === 'w' ? 'wq' : 'kq');
+  const name = (k: Col) => (ai ? (k === me ? L('Ti', 'You') : rivalShort(rival, lang)) : k === 'w' ? L('Beli', 'White') : L('Črni', 'Black'));
+
+  /** plošča s podatki: karta, figura, rival ali kdo je na potezi */
+  const news = (): React.ReactNode => {
+    if (a) return <><h2>{CARD_TEXT[a][lang]}</h2><p>{aimed ? L('Pripravljeno. Zdaj odigraj svojo potezo.', 'Ready. Now make your move.') : a === 'swap' && p.a >= 0 ? L('Zdaj izberi še drugo figuro.', 'Now pick the second piece.') : CARD_TEXT[a][sl ? 'doSl' : 'doEn']}</p></>;
+    if (card) return <PieceInfo lang={lang} f={card} />;
+    if (say) return <><h2>{rivalShort(rival, lang)}</h2><p>»{say}«</p></>;
+    if (thinking) return <><h2>{rivalShort(rival, lang)}</h2><p>{L('razmišlja …', 'is thinking …')}</p></>;
+    if (!live) return null;
+    const m = x.last;
+    return (
+      <>
+        <h2>{inCheck(x.s) ? L('Šah!', 'Check!') : ai ? (myTurn ? L('Tvoja poteza', 'Your move') : rivalShort(rival, lang)) : turn === 'w' ? L('Beli na potezi', 'White to move') : L('Črni na potezi', 'Black to move')}</h2>
+        {hint ? <p>{L('Dotakni se figure in nato polja. Figuro lahko tudi povlečeš.', 'Tap a piece, then a square. You can also drag it.')}</p> : m && m.p && m.p !== '.' && <p className="drugo">{L('Zadnja poteza: ', 'Last move: ')}{BIO[m.p.toLowerCase()].name[sl ? 0 : 1].toLowerCase()} <span style={{ whiteSpace: 'nowrap' }}>{at(m.f)}–{at(m.t)}</span></p>}
+      </>
+    );
+  };
+  const live2 = (n: Partial<ChessConfig>) => {
+    // nastavitve pogleda veljajo takoj, brez nove partije
+    const c2 = { ...c.current, ...n };
+    c.current = c2;
+    setCfg(c2);
+    saveCfg(CHESS_KEY, c2);
+    setDraft((d) => ({ ...d, ...n }));
+    marks();
+  };
+  const rules = (k: ChessConfig) => JSON.stringify([k.kind, k.magic, k.vs, k.lvl, k.side, k.kind === 'clock' ? k.mins : 0]);
+  const changed = rules(draft) !== rules(cfg);
+  const mode = MODE_NAME[cfg.magic ? 'magic' : 'plain'][sl ? 0 : 1];
 
   return (
-    <div className="stage side-ui" style={{ background: '#3a2522' }}>
+    <div className="stage kamen" style={{ background: '#15100d' }}>
       <div ref={mount} className="gl" style={{ touchAction: 'none' }} />
 
-      <TopBar
-        lang={lang}
-        onMenu={() => {
-          setDraft(cfg);
-          setMenu(true);
-        }}
-        right={
-          <Round label={L('Zamenjaj pogled', 'Change view')} onClick={nextView}>
-            <Eye size={22} />
-          </Round>
-        }
-      >
-        <Side name={ai ? L('Ti', 'You') : L('Beli', 'White')} on={turn === me}>{strip(me)}</Side>
-        <Side name={ai ? (thinking ? L('Razmišlja …', 'Thinking …') : rivalShort(rival, lang)) : L('Črni', 'Black')} face={ai ? rival.face : BLACK} on={turn === foe}>{strip(foe)}</Side>
-      </TopBar>
-      {say && !end && <p className="say" key={say}>{say}</p>}
+      <header className="zgoraj">
+        <Ikona label={L('Meni', 'Menu')} onClick={() => { setDraft(cfg); setTab('game'); setMenu(true); }}><Menu size={25} /></Ikona>
+        <div className="igralca">
+          {([me, foe] as Col[]).map((k) => (
+            <Stone key={k} className={`igralec ${turn === k && live ? 'on' : ''}`} r={9} seed={k === me ? 31 : 32}>
+              <Medaljon who={face(k)} size={40} on={turn === k && live} />
+              <div className="t"><b>{name(k)}</b>{strip(k)}</div>
+            </Stone>
+          ))}
+        </div>
+        <Ikona label={L('Zamenjaj pogled', 'Change view')} onClick={nextView}><Eye size={25} /></Ikona>
+      </header>
       {shout && <div className={`shout small-s ${shout.tone}`} key={shout.k}>{shout.t}{shout.sub && <small>{shout.sub}</small>}</div>}
 
-      {live && (
-        <div className="foot" style={{ pointerEvents: 'none' }}>
-          {hint && !a && !card && <p className="hint">{L('Povleci figuro ali se je dotakni in nato izberi polje.', 'Drag a piece, or tap it and then tap a square.')}</p>}
-          {a && <p className="hint">{aimed ? L('Pripravljeno. Zdaj odigraj svojo potezo.', 'Ready. Now make your move.') : a === 'swap' && p.a >= 0 ? L('Zdaj izberi še drugo figuro.', 'Now pick the second piece.') : CARD_TEXT[a][sl ? 'doSl' : 'doEn']}</p>}
-          {card && !a && <PieceInfo lang={lang} f={card} />}
-          {cfg.magic && (
-            <div className="cards" style={{ pointerEvents: 'auto' }}>
-              {CARDS.map((k) => {
-                const side = ai ? me : turn;
-                const has = x.cards[side].includes(k);
-                return (
-                  <button key={k} disabled={!has || !myTurn} aria-pressed={a === k} className={`card-${k}`} onClick={() => pickCard(k)}>
-                    {ICON[k]}
-                    {CARD_TEXT[k][lang]}
-                  </button>
-                );
-              })}
-            </div>
+      {!end && !review && (
+        <div ref={dock} className={`pult ${mini ? '' : 'brez'}`}>
+          {mini && (
+            <MalaPlosca
+              label={L('Mala šahovnica', 'Mini board')}
+              s={x.s}
+              flip={flip()}
+              sel={a === 'swap' ? p.a : foeShown ? who.current : sel.current}
+              foe={foeShown}
+              moves={foeShown ? movesOf(x.s, who.current) : selMoves.current}
+              last={x.last}
+              {...signs.current}
+              canMove={(sq) => (a ? signs.current.pick.includes(sq) : !!scene.current?.canMove(sq))}
+              onPick={(sq) => clickRef.current(sq)}
+            />
           )}
+          <div className="desno">
+            <Stone className="podatki" r={9} seed={41}>{news()}</Stone>
+            {cfg.magic && (
+              <div className="karte">
+                {CARDS.map((k) => (
+                  <Gumb key={k} icon={ICON[k]} on={a === k} aria-pressed={a === k} title={CARD_TEXT[k][lang]} disabled={!x.cards[ai ? me : turn].includes(k) || !myTurn} onClick={() => pickCard(k)}>{CARD_TEXT[k][lang]}</Gumb>
+                ))}
+              </div>
+            )}
+          </div>
           {cfg.kind !== 'clock' && (
-            <div className="acts" style={{ pointerEvents: 'auto' }}>
-              <button className="pill" disabled={!myTurn || x.hist.length < (ai ? 2 : 1)} onClick={undo}>
-                <Undo2 size={19} /> {L('Nazaj', 'Undo')}
-              </button>
-              {ai && (
-                <button className="pill" disabled={!myTurn || x.hints < 1} onClick={() => void askHint()}>
-                  <Lightbulb size={19} /> {L('Namig', 'Hint')} {x.hints}
-                </button>
-              )}
+            <div className="dejanja">
+              <Gumb icon={<Undo2 size={20} />} title={L('Vrni potezo', 'Undo')} disabled={!myTurn || x.hist.length < (ai ? 2 : 1)} onClick={undo}>{L('Nazaj', 'Undo')}</Gumb>
+              {ai && <Gumb icon={<Lightbulb size={20} />} title={L('Namig', 'Hint')} disabled={!myTurn || x.hints < 1} onClick={() => void askHint()}>{`${L('Namig', 'Hint')} ${x.hints}`}</Gumb>}
             </div>
           )}
         </div>
       )}
 
       {menu && (
-        <MatchSheet lang={lang} title={sl ? 'Šah' : 'Chess'} changed={JSON.stringify({ ...draft, help: 0, film: 0, info: 0 }) !== JSON.stringify({ ...cfg, help: 0, film: 0, info: 0 })} onClose={() => { if (draft.help !== cfg.help || draft.film !== cfg.film || draft.info !== cfg.info) { const n = { ...cfg, help: draft.help, film: draft.film, info: draft.info }; c.current = n; setCfg(n); saveCfg(CHESS_KEY, n); marks(); } setMenu(false); }} onStart={() => begin(draft)} onHome={onHome}>
-          <Seg label={L('S kom', 'With whom')} value={draft.vs} options={[['ai', L('Proti rivalu', 'Versus rival')], ['friends', L('V dvoje', 'Two players')]]} onChange={(vs) => setDraft({ ...draft, vs })} />
-          {draft.vs === 'ai' && <RivalPick lang={lang} list={RIVALS.chess} value={draft.lvl - 1} onChange={(i) => setDraft({ ...draft, lvl: (i + 1) as Level })} />}
-          <div>
-            <Seg<ChessConfig['kind']> label={L('Način', 'Mode')} value={draft.kind} options={(['game', 'clock'] as const).map((k) => [k, KIND_NAME[k][sl ? 0 : 1]])} onChange={(kind) => setDraft({ ...draft, kind })} />
-            <p className="says">{KIND_SAY[draft.kind][sl ? 0 : 1]}</p>
+        <Okno label={mode} onClose={() => setMenu(false)}>
+          <div className="glava">
+            <h2>{mode}</h2>
+            <Ikona label={L('Zapri', 'Close')} onClick={() => setMenu(false)}><X size={24} /></Ikona>
           </div>
-          <div>
-            <Seg label={L('Dodatki', 'Extras')} value={draft.magic ? 1 : 0} options={[[0, L('Brez dodatkov', 'No extras')], [1, L('Z dodatki', 'With extras')]]} onChange={(v) => setDraft({ ...draft, magic: !!v })} />
-            {draft.magic && <p className="says">{MAGIC_SAY[sl ? 0 : 1]}</p>}
-          </div>
-          {draft.kind === 'clock' && <Seg label={L('Čas', 'Time')} value={draft.mins} options={[[3, '3 min'], [5, '5 min'], [10, '10 min']]} onChange={(mins) => setDraft({ ...draft, mins })} />}
-          {(
-            <details className="more">
-              <summary>{L('Več nastavitev', 'More settings')}</summary>
-              <div>
-                {draft.kind !== 'clock' && (
-                  <Field label={L('Dvoboji', 'Duels')}>
-                    <Seg label={L('Dvoboji', 'Duels')} value={draft.film === false ? 0 : 1} options={[[1, L('Filmski', 'Cinematic')], [0, L('Hitri', 'Quick')]]} onChange={(v) => setDraft({ ...draft, film: !!v })} />
-                  </Field>
-                )}
-                <Field label={L('Podatki o figuri ob dotiku', 'Piece details on tap')}>
-                  <Seg label={L('Podatki o figuri', 'Piece details')} value={draft.info === false ? 0 : 1} options={[[1, L('Pokaži', 'Show')], [0, L('Skrij', 'Hide')]]} onChange={(v) => setDraft({ ...draft, info: !!v })} />
-                </Field>
-                {draft.vs === 'ai' && <><Field label={L('Tvoje figure', 'Your pieces')}>
-                  <Seg label={L('Figure', 'Pieces')} value={draft.side} options={[['w', L('Bele', 'White')], ['b', L('Črne', 'Black')]]} onChange={(side) => setDraft({ ...draft, side })} />
-                </Field>
-                <Field label={L('Ogrožene figure', 'Pieces in danger')}>
-                  <Seg label={L('Ogrožene figure', 'Pieces in danger')} value={draft.help ? 1 : 0} options={[[1, L('Označi', 'Show')], [0, L('Ne označi', 'Hide')]]} onChange={(v) => setDraft({ ...draft, help: !!v })} />
-                </Field></>}
+          <Izbira label={L('Podmeni', 'Section')} value={tab} options={[['game', L('Igra', 'Game')], ['view', L('Pogled', 'View')], ['sound', L('Zvok', 'Sound')]]} onChange={setTab} />
+          {tab === 'game' && (
+            <>
+              <Izbira label={L('S kom', 'With whom')} value={draft.vs} options={[['ai', L('Proti rivalu', 'Versus rival')], ['friends', L('V dvoje', 'Two players')]]} onChange={(vs) => setDraft({ ...draft, vs })} />
+              {draft.vs === 'ai' && <Tekmeci lang={lang} list={RIVALS.chess} value={draft.lvl - 1} side={draft.side === 'w' ? 'k' : 'w'} onChange={(i) => setDraft({ ...draft, lvl: (i + 1) as Level })} />}
+              <div className="niz">
+                <h3>{L('Čas', 'Time')}</h3>
+                <Izbira label={L('Čas', 'Time')} value={draft.kind} options={(['game', 'clock'] as const).map((k) => [k, KIND_NAME[k][sl ? 0 : 1]])} onChange={(kind) => setDraft({ ...draft, kind })} />
+                {draft.kind === 'clock' && <Izbira label={L('Minute', 'Minutes')} value={draft.mins} options={[[3, '3 min'], [5, '5 min'], [10, '10 min']]} onChange={(mins) => setDraft({ ...draft, mins })} />}
               </div>
-            </details>
+              {draft.vs === 'ai' && (
+                <div className="niz">
+                  <h3>{L('Tvoje figure', 'Your pieces')}</h3>
+                  <Izbira label={L('Tvoje figure', 'Your pieces')} value={draft.side} options={[['w', L('Bele', 'White')], ['b', L('Črne', 'Black')]]} onChange={(side) => setDraft({ ...draft, side })} />
+                </div>
+              )}
+            </>
           )}
-          {canGiveUp && (
-            <button className="link" onClick={() => { tap(); setMenu(false); menuRef.current = false; finish(foe, L('Partijo si predal.', 'You resigned.')); }}>
-              {L('Predaj partijo', 'Resign')}
-            </button>
+          {tab === 'view' && (
+            <div className="niz">
+              <Stikalo title={L('Mala šahovnica', 'Mini board')} text={L('zemljevid partije ob strani', 'a map of the game at the side')} on={cfg.mini !== false} onChange={(v) => live2({ mini: v })} />
+              <Stikalo title={L('Filmski dvoboji', 'Cinematic duels')} text={L('kamera se spusti k udarcu', 'the camera drops in on each strike')} on={cfg.film !== false} onChange={(v) => live2({ film: v })} />
+              <Stikalo title={L('Podatki o figuri', 'Piece details')} text={L('ob dotiku figure', 'when you tap a piece')} on={cfg.info !== false} onChange={(v) => live2({ info: v })} />
+              <Stikalo title={L('Ogrožene figure', 'Pieces in danger')} text={L('oranžen obroč proti rivalu brez ure', 'orange ring versus a rival, no clock')} on={cfg.help} onChange={(v) => live2({ help: v })} />
+            </div>
           )}
-        </MatchSheet>
+          {tab === 'sound' && <Stikalo title={L('Zvok in tresenje', 'Sound and vibration')} on={snd} onChange={(v) => { Snd.setEnabled(v); setSnd(v); }} />}
+          <Gumb pri onClick={() => (changed ? begin(draft) : setMenu(false))}>{changed ? L('Začni s tem', 'Start with this') : L('Nadaljuj', 'Continue')}</Gumb>
+          <div className="par">
+            <Gumb icon={<RotateCcw size={19} />} onClick={() => (changed ? setMenu(false) : begin(cfg))}>{changed ? L('Nadaljuj', 'Continue') : L('Začni znova', 'Start over')}</Gumb>
+            <Gumb icon={<House size={20} />} onClick={onHome}>{L('Domov', 'Home')}</Gumb>
+          </div>
+          {canGiveUp && <button type="button" className="tiho" onClick={() => { tap(); setMenu(false); menuRef.current = false; finish(foe, L('Partijo si predal.', 'You resigned.')); }}>{L('Predaj partijo', 'Resign')}</button>}
+        </Okno>
       )}
 
       {promo && (
-        <Sheet label={L('Nova figura', 'New piece')}>
+        <Okno label={L('Nova figura', 'New piece')}>
           <h2>{L('V kaj se spremeni kmet?', 'What does the pawn become?')}</h2>
-          <div className="promo">
+          <div className="nova">
             {(['q', 'r', 'b', 'n'] as const).map((k) => {
               const m = promo.find((y) => y.promo?.toLowerCase() === k);
               return m ? (
-                <button key={k} aria-label={{ q: L('Kraljica', 'Queen'), r: L('Trdnjava', 'Rook'), b: L('Lovec', 'Bishop'), n: L('Skakač', 'Knight') }[k]} onClick={() => { setPromo(null); play(m, fxOf(m)); }}>
-                  {GLYPH[k] + '\uFE0E'}
+                <button type="button" key={k} onClick={() => { tap(); setPromo(null); play(m, fxOf(m)); }}>
+                  <Medaljon who={`${turn === 'w' ? 'w' : 'k'}${k}`} size={72} />
+                  {BIO[k].name[sl ? 0 : 1]}
                 </button>
               ) : null;
             })}
           </div>
-        </Sheet>
+        </Okno>
       )}
 
       {end && !review && (
-        <EndSheet
+        <Konec
           lang={lang}
-          game="chess"
           info={end}
+          face={ai ? face(foe) : undefined}
           rival={ai ? rival : undefined}
-          next={ai && !x.practice ? RIVALS.chess[cfg.lvl] : undefined}
+          next={ai && !x.practice && end.outcome === 'win' && cfg.lvl < 5 ? RIVALS.chess[cfg.lvl] : undefined}
           onAgain={() => begin(cfg)}
           onNext={() => begin({ ...cfg, lvl: (cfg.lvl + 1) as Level })}
           onHome={onHome}
-        >
-          {!spent && x.hist.length >= 6 && (
-            <Big kind="soft" onClick={() => { tap(); setReview(true); }}>{L('Poglej ključne trenutke', 'See the key moments')}</Big>
-          )}
-        </EndSheet>
+          onReview={!spent && x.hist.length >= 6 ? () => setReview(true) : undefined}
+        />
       )}
       {review && (
         <Review
@@ -709,9 +757,48 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
           flip={flip()}
           scene={scene.current!}
           onRetry={(s) => begin({ ...cfg, vs: 'ai', kind: 'game', magic: false, side: s.t }, { ...fresh(cfg, s), practice: true })}
-          onClose={() => { scene.current?.setBottom(bottom(cfg)); scene.current?.setArrows([]); sync(); setReview(false); }}
+          onClose={() => { scene.current?.setBottom(0); scene.current?.setArrows([]); sync(); setReview(false); }}
         />
       )}
     </div>
+  );
+};
+const at = (q: number) => 'abcdefgh'[q & 7] + ((q >> 3) + 1);
+
+/** Konec partije: izid, nagrada in ena jasna naslednja poteza. */
+const Konec: React.FC<{ lang: Lang; info: EndInfo; face?: Portrait; rival?: (typeof RIVALS.chess)[number]; next?: (typeof RIVALS.chess)[number]; onAgain: () => void; onNext: () => void; onHome: () => void; onReview?: () => void }> = ({ lang, info, face, rival, next, onAgain, onNext, onHome, onReview }) => {
+  const sl = lang === 'sl';
+  const L = (a: string, b: string) => (sl ? a : b);
+  const r = info.reward;
+  return (
+    <Okno label={info.title} className="konec" top={<Naslov>{info.title}</Naslov>}>
+      {info.outcome === 'win' && <Confetti />}
+      <div className="kdo">
+        {face && <Medaljon who={face} size={68} />}
+        <div>{rival && <h2>{rivalName(rival, lang)}</h2>}<p>{info.text}</p></div>
+      </div>
+      {info.stats && (
+        <div className="stevila">
+          {info.stats.map(([k, v]) => (
+            <div key={k} data-pit="9"><b className={String(v).startsWith('+') ? 'plus' : ''}>{v}</b><span>{k}</span></div>
+          ))}
+        </div>
+      )}
+      {(r.xp > 0 || r.mrx > 0) && (
+        <div className="dobil">
+          {r.mrx > 0 && <b className="rx"><Zn t={`+${r.mrx} mRX`} /></b>}
+          {r.xp > 0 && <b>+{r.xp} XP</b>}
+          {r.streak >= 2 && info.outcome === 'win' && <b className="hot"><Flame size={18} /> {r.streak} {L('zapored', 'in a row')}</b>}
+        </div>
+      )}
+      {r.levelUp && <p className="c">{L('Nova stopnja v klubu!', 'New club rank!')}</p>}
+      {next && <p className="c">{L('Naslednji izziv: ', 'Next challenge: ')}<b>{rivalName(next, lang)}</b></p>}
+      <Gumb pri icon={<Swords size={28} />} onClick={next ? onNext : onAgain}>{next ? L('Naprej', 'Next') : info.outcome === 'loss' ? L('Revanša', 'Rematch') : L('Še enkrat', 'Again')}</Gumb>
+      {onReview && <Gumb onClick={onReview}>{L('Ključni trenutki', 'Key moments')}</Gumb>}
+      <div className="par" style={next ? undefined : { gridTemplateColumns: '1fr' }}>
+        {next && <Gumb icon={<RotateCcw size={19} />} onClick={onAgain}>{L('Še enkrat', 'Again')}</Gumb>}
+        <Gumb icon={<House size={20} />} onClick={onHome}>{L('Domov', 'Home')}</Gumb>
+      </div>
+    </Okno>
   );
 };

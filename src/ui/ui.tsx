@@ -138,7 +138,7 @@ export function useHint(id: string): [boolean, () => void] {
 }
 
 const COL = ['#ffc64d', '#ff7a59', '#6fd3a4', '#7fb0e8', '#f29bb7'];
-const Confetti: React.FC = () => (
+export const Confetti: React.FC = () => (
   <div className="confetti" aria-hidden="true">
     {Array.from({ length: 28 }, (_, i) => (
       <i key={i} style={{ left: `${(i * 37) % 100}%`, background: COL[i % 5], animationDelay: `${(i % 9) * 0.07}s`, ['--dx' as string]: `${((i * 53) % 90) - 45}px`, ['--r' as string]: `${(i * 97) % 720}deg` }} />

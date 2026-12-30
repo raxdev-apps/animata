@@ -1,16 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Eye, Lightbulb, LayoutGrid, Star } from 'lucide-react';
+import { CalendarDays, Eye, House, LayoutGrid, Lightbulb, RotateCcw, Star, X } from 'lucide-react';
 import { Zn } from '../../components/Zn';
 import { Lang } from '../../engine/i18n';
 import { MatchReward, Progress } from '../../engine/progression';
 import { Snd } from '../../engine/sound';
-import { Big, buzz, loadCfg, Round, saveCfg, Sheet, tap } from '../../ui/ui';
-import { applyMove, ChessMove, ChessState, GLYPH, inCheck, isW, kingSq, legalMoves } from './chessEngine';
+import { buzz, loadCfg, saveCfg, tap } from '../../ui/ui';
+import { Gumb, Ikona, Medaljon, Naslov, Okno, Stone } from '../../ui/kamen/Kamen';
+import { applyMove, ChessMove, ChessState, inCheck, isW, kingSq, legalMoves } from './chessEngine';
 import { ChessCamPreset, ChessScene3D } from './ChessScene3D';
 import { engine } from './engineClient';
 import { fromFen, MATE } from './fastEngine';
 import { loadChess } from './config';
-import { factsOf, movesOf, PieceInfo } from './pieceInfo';
+import { MalaPlosca } from './MalaPlosca';
+import { BIO, factsOf, movesOf, PieceInfo } from './pieceInfo';
 import { DAILY, PUZZLES } from './puzzles';
 
 const VIEW_KEY = 'raka-chess-view';
@@ -56,6 +58,8 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
   /** figura, katere podatki so odprti */
   const [who, setWho] = useState(-1);
   const [info] = useState(() => loadChess().info !== false);
+  const [map] = useState(() => loadChess().mini !== false);
+  const dock = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
   const token = useRef(0);
   const live = useRef({ left, errs, helped });
@@ -215,6 +219,14 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const fit = () => dock.current && scene.current?.setBottom(window.innerWidth > window.innerHeight ? 0 : dock.current.offsetHeight + 6);
+    const o = new ResizeObserver(fit);
+    if (dock.current) o.observe(dock.current);
+    fit();
+    return () => o.disconnect();
+  }, [win]);
+
   /** Prvi namig pokaže figuro, drugi potezo. */
   const askHint = async () => {
     if (busy.current) return;
@@ -243,19 +255,22 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
 
   const card = who >= 0 && info ? factsOf(s.current, who) : null;
 
+  const mini = map && view !== 'overhead';
+  const own = who >= 0 && isW(s.current.b[who]) === (s.current.t === 'w');
+  const foe = who >= 0 && !own;
+
   return (
-    <div className="stage side-ui" style={{ background: '#3a2522' }}>
+    <div className="stage kamen" style={{ background: '#15100d' }}>
       <div ref={mount} className="gl" style={{ touchAction: 'none' }} />
-      <header className="bar">
-        <Round label={L('Vse uganke', 'All puzzles')} onClick={() => { tap(); setGrid(true); }}><LayoutGrid size={22} /></Round>
-        <div className="ttl">
+      <header className="zgoraj">
+        <Ikona label={L('Vse uganke', 'All puzzles')} onClick={() => setGrid(true)}><LayoutGrid size={24} /></Ikona>
+        <div className="ime">
           <b>{daily ? L('Dnevna uganka', 'Daily puzzle') : `${L('Uganka', 'Puzzle')} ${idx + 1}`}</b>
-          <span>{white ? L('Beli na potezi', 'White to move') : L('Črni na potezi', 'Black to move')}</span>
+          {white ? L('Beli na potezi', 'White to move') : L('Črni na potezi', 'Black to move')}
         </div>
-        <Round
+        <Ikona
           label={L('Zamenjaj pogled', 'Change view')}
           onClick={() => {
-            tap();
             const o: ChessCamPreset[] = ['classic', 'overhead'];
             const v = o[(o.indexOf(view) + 1) % 2];
             setView(v);
@@ -264,81 +279,105 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
             sync();
           }}
         >
-          <Eye size={22} />
-        </Round>
+          <Eye size={25} />
+        </Ikona>
       </header>
 
       {!win && (
-        <div className="foot" style={{ pointerEvents: 'none' }}>
-          {card && !note ? <PieceInfo lang={lang} f={card} /> : <p className="hint" key={note}>{note || `${word(left)}.`}</p>}
-          <div className="acts" style={{ pointerEvents: 'auto' }}>
-            <button className="pill" disabled={helped > 1} onClick={() => void askHint()}><Lightbulb size={19} /> {helped ? L('Pokaži potezo', 'Show the move') : L('Namig', 'Hint')}</button>
+        <div ref={dock} className={`pult ${mini ? '' : 'brez'}`}>
+          {mini && (
+            <MalaPlosca
+              label={L('Mala šahovnica', 'Mini board')}
+              s={s.current}
+              flip={start.current.t === 'b'}
+              sel={foe ? who : sel.current}
+              foe={foe}
+              moves={foe ? movesOf(s.current, who) : mv.current}
+              last={last.current}
+              danger={[]}
+              pick={[]}
+              ice={[]}
+              shield={[]}
+              canMove={(sq) => !!scene.current?.canMove(sq)}
+              onPick={(sq) => clickRef.current(sq)}
+            />
+          )}
+          <div className="desno">
+            <Stone className="podatki" r={9} seed={41}>
+              {card && !note ? <PieceInfo lang={lang} f={card} /> : <><h2>{word(left)}</h2>{note && <p>{note}</p>}</>}
+            </Stone>
+            <div className="dejanja">
+              <Gumb icon={<Lightbulb size={20} />} title={L('Namig', 'Hint')} disabled={helped > 1} onClick={() => void askHint()}>{helped ? L('Pokaži potezo', 'Show the move') : L('Namig', 'Hint')}</Gumb>
+            </div>
           </div>
         </div>
       )}
 
       {grid && (
-        <Sheet label={L('Uganke', 'Puzzles')} onClose={() => setGrid(false)}>
-          <h2>{L('Uganke', 'Puzzles')}</h2>
-          <button className="daily" onClick={() => { tap(); load(-1); }}>
-            <CalendarDays size={26} />
-            <span><b>{L('Dnevna uganka', 'Daily puzzle')}</b>{Progress.dailyDone() ? L(`Rešena. Dni zapored: ${row}`, `Solved. Days in a row: ${row}`) : L('Danes te še čaka.', 'Still waiting for you today.')}</span>
-          </button>
-          {[1, 2, 3].map((n) => (
-            <div key={n}>
-              <p className="soft-t l">{word(n)}</p>
-              <div className="grid-t">
-                {PUZZLES.map((p, i) => p.n === n && (
-                  <button key={i} aria-pressed={i === idx} aria-label={`${L('Uganka', 'Puzzle')} ${i + 1}`} onClick={() => { tap(); load(i); }}>
-                    <b>{i + 1}</b>
-                    <Stars n={Progress.trickStars(pid(i))} size={12} />
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-          <p className="soft-t">{L(`${total()} od ${PUZZLES.length * 3} zvezdic`, `${total()} of ${PUZZLES.length * 3} stars`)}</p>
-          <div className="row">
-            <Big kind="soft" onClick={() => { tap(); setGrid(false); }}>{L('Zapri', 'Close')}</Big>
-            <Big kind="soft" onClick={() => { tap(); onHome(); }}>{L('V klub', 'To the club')}</Big>
+        <Okno label={L('Uganke', 'Puzzles')} onClose={() => setGrid(false)}>
+          <div className="glava">
+            <h2>{L('Uganke', 'Puzzles')}</h2>
+            <Ikona label={L('Zapri', 'Close')} onClick={() => setGrid(false)}><X size={24} /></Ikona>
           </div>
-        </Sheet>
+          <Gumb on icon={<CalendarDays size={22} />} onClick={() => load(-1)}>{L('Dnevna uganka', 'Daily puzzle')}</Gumb>
+          <p className="opis">{Progress.dailyDone() ? L(`Rešena. Dni zapored: ${row}`, `Solved. Days in a row: ${row}`) : L('Danes te še čaka.', 'Still waiting for you today.')}</p>
+          <div className="mreza-ovoj">
+            {[1, 2, 3].map((n) => (
+              <div key={n} className="niz">
+                <h3>{word(n)}</h3>
+                <div className="mreza">
+                  {PUZZLES.map((p, i) => p.n === n && (
+                    <button type="button" key={i} aria-pressed={i === idx} aria-label={`${L('Uganka', 'Puzzle')} ${i + 1}`} onClick={() => { tap(); load(i); }}>
+                      <b>{i + 1}</b>
+                      <Stars n={Progress.trickStars(pid(i))} size={12} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mali">{L(`${total()} od ${PUZZLES.length * 3} zvezdic`, `${total()} of ${PUZZLES.length * 3} stars`)}</p>
+          <Gumb icon={<House size={20} />} onClick={onHome}>{L('Domov', 'Home')}</Gumb>
+        </Okno>
       )}
 
       {promo && (
-        <Sheet label={L('Nova figura', 'New piece')}>
+        <Okno label={L('Nova figura', 'New piece')}>
           <h2>{L('V kaj se spremeni kmet?', 'What does the pawn become?')}</h2>
-          <div className="promo">
-            {promo.map((m) => (
-              <button key={m.promo} aria-label={m.promo} onClick={() => { setPromo(null); void play(m); }}>{GLYPH[m.promo!.toLowerCase()] + '\uFE0E'}</button>
-            ))}
+          <div className="nova">
+            {promo.map((m) => {
+              const k = m.promo!.toLowerCase() as 'q' | 'r' | 'b' | 'n';
+              return (
+                <button type="button" key={k} onClick={() => { tap(); setPromo(null); void play(m); }}>
+                  <Medaljon who={`${s.current.t === 'w' ? 'w' : 'k'}${k}`} size={72} />
+                  {BIO[k].name[sl ? 0 : 1]}
+                </button>
+              );
+            })}
           </div>
-        </Sheet>
+        </Okno>
       )}
 
       {win && (
-        <Sheet label={L('Rešeno', 'Solved')}>
-          <div className="end">
-            <Stars n={win.stars} size={54} />
-            <h2>{L('Šah mat!', 'Checkmate!')}</h2>
-            <p>
-              {daily
-                ? L(`Dnevna uganka je rešena. Dni zapored: ${row}.`, `Daily puzzle solved. Days in a row: ${row}.`)
-                : win.stars === 3 ? L('V prvo in brez pomoči.', 'First try, no help.') : L('Brez napake in namiga dobiš tri zvezdice.', 'Solve it with no mistake or hint for three stars.')}
-            </p>
-            {(win.reward.xp > 0 || win.reward.mrx > 0) && (
-              <div className="got">
-                {win.reward.xp > 0 && <b>+{win.reward.xp} XP</b>}
-                {win.reward.mrx > 0 && <b><Zn t={`+${win.reward.mrx} mRX`} /></b>}
-              </div>
-            )}
-            <Big onClick={() => { tap(); next(); }}>{L('Naslednja uganka', 'Next puzzle')}</Big>
-            <div className="row">
-              <Big kind="soft" onClick={() => { tap(); load(idx); }}>{L('Še enkrat', 'Again')}</Big>
-              <Big kind="soft" onClick={() => { tap(); onHome(); }}>{L('V klub', 'To the club')}</Big>
+        <Okno label={L('Rešeno', 'Solved')} className="konec" top={<Naslov>{L('Šah mat!', 'Checkmate!')}</Naslov>}>
+          <p className="c"><Stars n={win.stars} size={52} /></p>
+          <p className="c">
+            {daily
+              ? L(`Dnevna uganka je rešena. Dni zapored: ${row}.`, `Daily puzzle solved. Days in a row: ${row}.`)
+              : win.stars === 3 ? L('V prvo in brez pomoči.', 'First try, no help.') : L('Brez napake in namiga dobiš tri zvezdice.', 'Solve it with no mistake or hint for three stars.')}
+          </p>
+          {(win.reward.xp > 0 || win.reward.mrx > 0) && (
+            <div className="dobil">
+              {win.reward.mrx > 0 && <b className="rx"><Zn t={`+${win.reward.mrx} mRX`} /></b>}
+              {win.reward.xp > 0 && <b>+{win.reward.xp} XP</b>}
             </div>
+          )}
+          <Gumb pri onClick={next}>{L('Naslednja', 'Next')}</Gumb>
+          <div className="par">
+            <Gumb icon={<RotateCcw size={19} />} onClick={() => load(idx)}>{L('Še enkrat', 'Again')}</Gumb>
+            <Gumb icon={<House size={20} />} onClick={onHome}>{L('Domov', 'Home')}</Gumb>
           </div>
-        </Sheet>
+        </Okno>
       )}
     </div>
   );

@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Lang } from '../../engine/i18n';
-import { Big, Round, tap } from '../../ui/ui';
+import { Gumb, Ikona, Stone } from '../../ui/kamen/Kamen';
 import { ChessMove, ChessState, inCheck, isW, legalMoves } from './chessEngine';
 import type { ChessScene3D } from './ChessScene3D';
 import { engine } from './engineClient';
 import type { Line } from './fastEngine';
 
-const NAME: Record<string, [string, string]> = { p: ['kmet', 'pawn'], n: ['skakač', 'knight'], b: ['lovec', 'bishop'], r: ['trdnjava', 'rook'], q: ['dama', 'queen'], k: ['kralj', 'king'] };
+const NAME: Record<string, [string, string]> = { p: ['kmet', 'pawn'], n: ['skakač', 'knight'], b: ['lovec', 'bishop'], r: ['trdnjava', 'rook'], q: ['kraljica', 'queen'], k: ['kralj', 'king'] };
 const at = (s: number) => 'abcdefgh'[s & 7] + ((s >> 3) + 1);
 /** ocena položaja kot možnost za zmago belega, 0 do 100 */
 const chance = (cp: number) => 50 + 50 * (2 / (1 + Math.exp(-0.0037 * Math.max(-2000, Math.min(2000, cp)))) - 1);
@@ -34,7 +34,7 @@ export const Review: React.FC<Props> = ({ lang, states, uci, me, flip, scene, on
 
   useEffect(() => {
     alive.current = true;
-    scene.setBottom(270);
+    scene.setBottom(window.innerWidth > window.innerHeight ? 0 : 270);
     void (async () => {
       const out: { w: number; best: Line | null }[] = [];
       for (const s of states) {
@@ -88,23 +88,24 @@ export const Review: React.FC<Props> = ({ lang, states, uci, me, flip, scene, on
   const say = (a: number, b: number) => `${NAME[states[i].b[a].toLowerCase()][sl ? 0 : 1]} ${at(a)}–${at(b)}`;
   const grade = !u ? '' : lost >= 25 ? L('Huda napaka', 'Blunder') : lost >= 9 ? L('Napaka', 'Mistake') : same || lost < 2 ? L('Odlična poteza', 'Great move') : L('Dobra poteza', 'Good move');
   const go = (n: number) => {
-    tap();
     setI(Math.max(0, Math.min(states.length - 1, n)));
   };
   const white = done ? ev[i].w : 50;
+  /** na potezi je bil igralec, zato lahko od tu poskusi drugače */
+  const mineNow = !!u && (!me || isW(states[i].b[f]) === (me === 'w'));
 
   return (
-    <div className="review">
+    <div className="pregled"><Stone r={12} seed={77}>
       {!sum ? (
         <>
           <p className="t">{L('Pregledujem partijo', 'Going over your game')}</p>
-          <div className="xp"><i style={{ width: `${(ev.length / states.length) * 100}%` }} /></div>
-          <Big kind="soft" onClick={onClose}>{L('Prekini', 'Stop')}</Big>
+          <div className="napredek"><i style={{ width: `${(ev.length / states.length) * 100}%` }} /></div>
+          <Gumb onClick={onClose}>{L('Prekini', 'Stop')}</Gumb>
         </>
       ) : (
         <>
           <div className="top">
-            <Round label={L('Prejšnja poteza', 'Previous move')} onClick={() => go(i - 1)}><ChevronLeft size={24} /></Round>
+            <Ikona label={L('Prejšnja poteza', 'Previous move')} onClick={() => go(i - 1)}><ChevronLeft size={24} /></Ikona>
             <div>
               <p className="t">{u ? grade : L('Konec partije', 'End of the game')}</p>
               <p className="s">
@@ -115,23 +116,21 @@ export const Review: React.FC<Props> = ({ lang, states, uci, me, flip, scene, on
                   : sum.key.length ? L(`Natančnost ${sum.acc} %.`, `Accuracy ${sum.acc}%.`) : L(`Natančnost ${sum.acc} %. Brez resne napake.`, `Accuracy ${sum.acc}%. No serious mistake.`)}
               </p>
             </div>
-            <Round label={L('Naslednja poteza', 'Next move')} onClick={() => go(i + 1)}><ChevronRight size={24} /></Round>
+            <Ikona label={L('Naslednja poteza', 'Next move')} onClick={() => go(i + 1)}><ChevronRight size={24} /></Ikona>
           </div>
           <div className="scale" role="img" aria-label={L(`Možnost belega ${Math.round(white)} %`, `White's chances ${Math.round(white)}%`)}><i style={{ width: `${white}%` }} /></div>
           <div className="keys">
             <span>{L('Natančnost', 'Accuracy')} <b>{sum.acc} %</b></span>
             {sum.key.map((k) => (
-              <button key={k} aria-pressed={k === i} onClick={() => go(k)}>{Math.floor(k / 2) + 1}. {L('poteza', 'move')}</button>
+              <Gumb key={k} on={k === i} aria-pressed={k === i} onClick={() => go(k)}>{`${Math.floor(k / 2) + 1}. ${L('poteza', 'move')}`}</Gumb>
             ))}
           </div>
-          <div className="row">
-            <Big kind={lost >= 9 && u ? undefined : 'soft'} onClick={() => { tap(); (u && (!me || isW(states[i].b[f]) === (me === 'w')) ? () => onRetry(states[i]) : onClose)(); }}>
-              {u && (!me || isW(states[i].b[f]) === (me === 'w')) ? L('Poskusi od tu', 'Try from here') : L('Končaj', 'Done')}
-            </Big>
-            {u && (!me || isW(states[i].b[f]) === (me === 'w')) && <Big kind="soft" onClick={() => { tap(); onClose(); }}>{L('Končaj', 'Done')}</Big>}
+          <div className="par" style={mineNow ? undefined : { gridTemplateColumns: '1fr' }}>
+            {mineNow && <Gumb on={lost >= 9} onClick={() => onRetry(states[i])}>{L('Poskusi od tu', 'Try from here')}</Gumb>}
+            <Gumb onClick={onClose}>{L('Končaj', 'Done')}</Gumb>
           </div>
         </>
       )}
-    </div>
+    </Stone></div>
   );
 };
