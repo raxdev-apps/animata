@@ -5,7 +5,7 @@ import { Snd } from '../../engine/sound';
 import { createStudioRenderer, isSoftwareGl, scheduleNextFrame, StudioContext } from '../../engine/threeUtils';
 import { Army, Figure, Kind, loadArmy, partOf } from './army';
 import { buildCavern, caveLight, Cavern, WATER } from './cavern';
-import { flinch, GAIT, restPose, settle, Stage, strike, stride } from './choreo';
+import { flinch, GAIT, restPose, settle, Stage, strike, stride, duck, vault } from './choreo';
 import { ChessMove, ChessState, inCheck, isW, kingSq, ROOKHOP } from './chessEngine';
 import { drawPiece } from './pieceArt';
 
@@ -27,6 +27,8 @@ interface Act {
   dir: THREE.Vector3;
   home: THREE.Vector3;
   p0: THREE.Vector3;
+  /** višina trdnjave, ki jo kralj preskoči */
+  over?: number;
   pose?: Parameters<typeof settle>[2];
 }
 interface Shard {
@@ -307,7 +309,7 @@ export class ChessScene3D {
     return (this.mats[`${color}/${opacity}`] ??= new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false }));
   }
 
-  public updateMarkers(state: ChessState, selectedSq: number, legalForSel: ChessMove[], lastMove: ChessMove | null, danger: number[] = [], pick: number[] = []): void {
+  public updateMarkers(state: ChessState, selectedSq: number, legalForSel: ChessMove[], lastMove: ChessMove | null, danger: number[] = [], pick: number[] = [], foe = false): void {
     this.markerGroup.clear();
     this.selected = selectedSq;
     const add = (geo: THREE.BufferGeometry, sq: number, color: number, opacity: number, y: number) => {
@@ -327,10 +329,10 @@ export class ChessScene3D {
     }
     for (const sq of danger) add(this.gRing, sq, 0xff6a2a, 0.95, 0.02);
     for (const sq of pick) add(this.gSq, sq, 0x6fd2ff, 0.45, 0.018);
-    if (selectedSq >= 0) add(this.gSq, selectedSq, 0x2fd08a, 0.75, 0.016);
+    if (selectedSq >= 0) add(this.gSq, selectedSq, foe ? 0xff8a3c : 0x2fd08a, 0.75, 0.016);
     for (const m of legalForSel) {
       if (m.cap) add(this.gRing, m.t, 0xee2f3a, 0.95, 0.022);
-      else add(this.gDot, m.t, 0x1fae70, 0.95, 0.022);
+      else add(this.gDot, m.t, foe ? 0xff8a3c : 0x1fae70, 0.95, 0.022);
     }
   }
 
@@ -422,7 +424,7 @@ export class ChessScene3D {
       runners,
       victimSq,
       victim: victimSq >= 0 ? this.pieceMeshes[victimSq] : null,
-      quick: this.flat || (dropped && victimSq < 0),
+      quick: this.flat || (dropped && victimSq < 0 && !move.castle),
       t: 0,
       u: 0,
       stage: 'turn',
@@ -431,7 +433,8 @@ export class ChessScene3D {
       p0: fig.position.clone(),
     };
     // figura, spuščena na nasprotnika, napade s svojega polja
-    if (!this.anim.quick) fig.position.set(x0, 0, z0);
+    if (!this.anim.quick && !move.castle) fig.position.set(x0, 0, z0);
+    if (move.castle && !this.flat && runners[1]) this.anim.over = new THREE.Box3().setFromObject(runners[1].fig).max.y;
     this.onAnimDone = onDone;
     if (this.flat) Snd.chessSlide();
   }
@@ -675,7 +678,8 @@ export class ChessScene3D {
     const step = dt / this.pace;
     if (a.quick) {
       // pogled od zgoraj ali spust z vlečenjem
-      const dur = this.flat ? 0.26 : 0.14;
+      const hop = !!a.move.castle && a.runners.length > 1;
+      const dur = hop ? 0.55 : this.flat ? 0.26 : 0.14;
       a.t += step;
       const u = Math.min(1, a.t / dur);
       const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
@@ -685,6 +689,12 @@ export class ChessScene3D {
         if (r === lead) r.fig.position.lerpVectors(a.p0, TMP.set(x1, 0, z1), e);
         else r.fig.position.set(THREE.MathUtils.lerp(x0, x, e), 0, THREE.MathUtils.lerp(z0, z, e));
       }
+      if (hop) {
+        // žeton kralja se dvigne in gre čez trdnjavo
+        const s0 = (lead.fig.userData.s0 ??= lead.fig.scale.x) as number;
+        lead.fig.scale.setScalar(s0 * (1 + 0.32 * Math.sin(u * Math.PI)));
+        lead.fig.position.y = 0.5 * Math.sin(u * Math.PI);
+      }
       if (a.victim && u >= 0.6) {
         this.shatter(a.victimSq, a.victim, a.dir, a.move.p.toLowerCase() as Kind);
         a.victim = null;
@@ -692,6 +702,7 @@ export class ChessScene3D {
       if (u >= 1) this.done(a);
       return;
     }
+    if (a.move.castle && a.runners.length > 1) return this.castle(a, step);
     const fig = lead.fig as Figure;
     const kind = fig.userData.kind;
     const g = GAIT[kind];
@@ -785,6 +796,63 @@ export class ChessScene3D {
     fig.position.set(THREE.MathUtils.lerp(a.home.x, x1, e), moved > 0.1 ? Math.sin(u * Math.PI) * 0.06 : 0, THREE.MathUtils.lerp(a.home.z, z1, e));
     fig.rotation.y = turnTo(base, e, yaw);
     if (u >= 1) this.done(a);
+  }
+
+  /** Rokada: trdnjava pristopa do kralja, kralj jo z zaletom preskoči. */
+  private castle(a: Act, step: number): void {
+    const king = a.runners[0].fig as Figure;
+    const rook = a.runners[1].fig as Figure;
+    const [rx, rz] = this.sqWorld(a.runners[1].from);
+    const [tx, tz] = this.sqWorld(a.runners[1].to);
+    const [kx, kz] = this.sqWorld(a.move.t);
+    const base = this.facing(king.userData.white);
+    const yaw = Math.atan2(a.dir.x, a.dir.z);
+    const turn = (f: Figure, from: number, to: number, u: number) => {
+      f.rotation.y = from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * THREE.MathUtils.smoothstep(u, 0, 1);
+    };
+    const prev = a.u;
+    a.t += step;
+    if (a.stage === 'turn' || a.stage === 'walk') {
+      const d = Math.hypot(tx - rx, tz - rz);
+      a.stage = 'walk';
+      a.u = Math.min(1, a.t / (GAIT.r.walk(d) * 0.9));
+      turn(rook, base, yaw + Math.PI, Math.min(1, a.u * 5));
+      const k = stride(rook, a.u, prev, d, this.stageFx);
+      rook.position.x = rx + (tx - rx) * k;
+      rook.position.z = rz + (tz - rz) * k;
+      // kralj medtem pogleda proti njej; če ga je igralec vlekel, se vrne na svoje polje
+      const b = THREE.MathUtils.smoothstep(a.u, 0, 0.3);
+      king.position.lerpVectors(a.p0, a.home, b);
+      turn(king, base, yaw, THREE.MathUtils.clamp((a.u - 0.25) / 0.5, 0, 1));
+      if (a.u >= 1) {
+        a.stage = 'wind';
+        a.t = a.u = 0;
+        rook.position.set(tx, 0, tz);
+        king.position.copy(a.home);
+        rook.rotation.x = rook.rotation.z = 0;
+      }
+      return;
+    }
+    if (a.stage === 'wind') {
+      a.u = Math.min(1, a.t / 1.25);
+      const k = vault(king, a.u, prev, a.over ?? 1.3, this.stageFx);
+      king.position.x = a.home.x + (kx - a.home.x) * k;
+      king.position.z = a.home.z + (kz - a.home.z) * k;
+      duck(rook, a.u);
+      if (a.u >= 1) {
+        a.stage = 'after';
+        a.t = a.u = 0;
+      }
+      return;
+    }
+    a.u = Math.min(1, a.t / 0.45);
+    king.position.set(kx, 0, kz);
+    turn(king, yaw, base, a.u);
+    turn(rook, yaw + Math.PI, base, a.u);
+    if (a.u >= 1) {
+      restPose(rook);
+      this.done(a);
+    }
   }
 
   private toAfter(a: Act, fig: Figure): void {
@@ -983,9 +1051,11 @@ export class ChessScene3D {
     // tresljaj ob udarcu velja samo za to sliko, kamera se ne sme trajno premakniti
     const rest = this.camera.position.clone();
     const act = this.anim;
-    const near = !!act && !!act.victim && !this.flat && this.pace >= 1 && !act.quick;
-    if (near && act.stage === 'turn') this.cineDir.copy(act.dir);
-    if (near) this.cineAt.lerp(TMP.set(act.home.x * 0.35 + this.sqWorld(act.victimSq)[0] * 0.65, 0.75, act.home.z * 0.35 + this.sqWorld(act.victimSq)[1] * 0.65), act.t === 0 ? 1 : 0.2);
+    const hop = !!act?.over && act.stage !== 'after';
+    const near = !!act && (!!act.victim || hop) && !this.flat && this.pace >= 1 && !act.quick;
+    if (near && (hop || act.stage === 'turn')) this.cineDir.copy(act.dir);
+    if (near && hop) this.cineAt.lerp(TMP.set(act.home.x + act.dir.x * 1.2, 1.05, act.home.z), act.t === 0 ? 1 : 0.2);
+    else if (near) this.cineAt.lerp(TMP.set(act.home.x * 0.35 + this.sqWorld(act.victimSq)[0] * 0.65, 0.75, act.home.z * 0.35 + this.sqWorld(act.victimSq)[1] * 0.65), act.t === 0 ? 1 : 0.2);
     this.cine += ((near && act.stage !== 'turn' ? 1 : this.slow > 0 ? 1 : 0) - this.cine) * (1 - Math.exp(-rawDt * (near ? 3.2 : 2.2)));
     if (this.cine > 0.002) {
       // kamera se spusti ob stran dvoboja, na stran, kjer je že igralec, nato se vrne na isto mesto

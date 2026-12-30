@@ -10,9 +10,10 @@ import { Level, RATING, uciStr } from './brain';
 import { applyMove, attacked, ChessMove, ChessState, GLYPH, inCheck, initialChess, insufficientMaterial, isW, kingSq, legalMoves, posKey } from './chessEngine';
 import { ChessCamPreset, ChessScene3D } from './ChessScene3D';
 import { chessTalk } from './chessTalk';
-import { CHESS_DEF, CHESS_KEY, CHESS_SAVE, ChessConfig, KIND_NAME, KIND_SAY } from './config';
+import { CHESS_KEY, CHESS_SAVE, ChessConfig, KIND_NAME, KIND_SAY, loadChess, MAGIC_SAY, tidy } from './config';
 import { engine } from './engineClient';
 import { Card, CARD_TEXT, CARDS, canSwap, doSwap, enchant, leaps, MagicTurn } from './magic';
+import { PieceFacts, PieceInfo } from './pieceInfo';
 import { Review } from './Review';
 
 type Col = 'w' | 'b';
@@ -44,11 +45,14 @@ const WORTH: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 const BLACK: FaceSpec = { ...YOU, bg: '#7fb0e8', hair: '#c9571e', style: 'curly' };
 const VIEW_KEY = 'raka-chess-view';
 
+/** koliko prostora spodaj vzamejo karte in gumbi */
+const bottom = (c: ChessConfig) => (!c.magic ? 0 : c.kind === 'clock' ? 150 : 205);
+
 const fresh = (c: ChessConfig, s = initialChess()): Game => ({
   s,
   last: null,
   caps: { w: [], b: [] },
-  cards: c.kind === 'magic' ? { w: [...CARDS], b: [...CARDS] } : { w: [], b: [] },
+  cards: c.magic ? { w: [...CARDS], b: [...CARDS] } : { w: [], b: [] },
   clk: { w: c.mins * 60000, b: c.mins * 60000 },
   hist: [],
   uci: [],
@@ -86,12 +90,14 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
   const mount = useRef<HTMLDivElement>(null);
   const scene = useRef<ChessScene3D | null>(null);
 
-  const [cfg, setCfg] = useState<ChessConfig>(() => ({ ...loadCfg(CHESS_KEY, CHESS_DEF), lvl: (firstUnbeaten(RIVALS.chess) + 1) as Level, vs: friends ? 'friends' : 'ai' }));
+  const [cfg, setCfg] = useState<ChessConfig>(() => ({ ...loadChess(), lvl: (firstUnbeaten(RIVALS.chess) + 1) as Level, vs: friends ? 'friends' : 'ai' }));
   const c = useRef(cfg);
   c.current = cfg;
   const g = useRef<Game>(fresh(cfg));
   const sel = useRef(-1);
   const selMoves = useRef<ChessMove[]>([]);
+  /** figura, katere podatki so odprti */
+  const who = useRef(-1);
   const busy = useRef(false);
   const over = useRef(false);
   const token = useRef(0);
@@ -131,6 +137,30 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
   /** poteze izbrane figure, s kartami vred */
   const options = (): ChessMove[] => [...legalMoves(g.current.s), ...(pend.current.leap ? leaps(g.current.s) : [])];
 
+  /** kam bi šla figura, če bi bila na potezi njena stran */
+  const movesOf = (sq: number): ChessMove[] => {
+    const { s } = g.current;
+    const w = isW(s.b[sq]);
+    if (w === (s.t === 'w')) return options().filter((m) => m.f === sq);
+    return legalMoves({ ...s, t: w ? 'w' : 'b', ep: -1, fz: undefined, sh: undefined }).filter((m) => m.f === sq && !m.castle && m.cap?.toLowerCase() !== 'k');
+  };
+  const facts = (sq: number): PieceFacts | null => {
+    const { s } = g.current;
+    const piece = s.b[sq];
+    if (!piece || piece === '.') return null;
+    const w = isW(piece);
+    const foe = w !== (s.t === 'w');
+    const ms = movesOf(sq);
+    return {
+      piece,
+      foe,
+      moves: new Set(ms.map((m) => m.t)).size,
+      danger: foe ? legalMoves(s).some((m) => m.t === sq && m.cap) : attacked(s.b, sq, !w),
+      castle: ms.some((m) => m.castle),
+      spell: sq === s.fz ? 'ice' : sq === s.sh ? 'shield' : undefined,
+    };
+  };
+
   const marks = () => {
     const { s, last } = g.current;
     const p = pend.current;
@@ -145,7 +175,9 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
       if (act.current === 'leap' && sel.current < 0) pick = [...new Set(leaps(s).map((m) => m.f))];
       if (act.current === 'swap') pick = p.a < 0 ? all.filter((x) => own(x) && all.some((y) => canSwap(s, x, y))) : all.filter((y) => canSwap(s, p.a, y));
     }
-    scene.current?.updateMarkers(s, act.current === 'swap' ? p.a : sel.current, selMoves.current, last, danger, pick);
+    const foe = who.current >= 0 && s.b[who.current] !== '.' && isW(s.b[who.current]) !== (s.t === 'w');
+    if (foe && sel.current < 0 && !act.current) scene.current?.updateMarkers(s, who.current, movesOf(who.current), last, danger, pick, true);
+    else scene.current?.updateMarkers(s, act.current === 'swap' ? p.a : sel.current, selMoves.current, last, danger, pick);
     scene.current?.setMagic([s.fz ?? -1, p.ice].filter((x) => x >= 0), [s.sh ?? -1, p.shield].filter((x) => x >= 0));
   };
   const sync = () => {
@@ -154,6 +186,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
   };
   const clearSel = () => {
     sel.current = -1;
+    who.current = -1;
     selMoves.current = [];
   };
   const store = () => {
@@ -245,7 +278,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
     const t0 = performance.now();
     const q = { s, past: hist.map((h) => h.s), moves: g.current.practice ? null : uci, level: c.current.lvl };
     let r: MagicTurn | null;
-    if (c.current.kind === 'magic') r = await engine.magic(q, cards[s.t]);
+    if (c.current.magic) r = await engine.magic(q, cards[s.t]);
     else {
       const l = await engine.move(q);
       r = l && { move: l };
@@ -283,7 +316,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
     // predaja ali izguba na čas v prvih potezah ni partija
     const real = x.hist.length >= 6;
     const reward = x.practice || !real ? none : ai ? Progress.recordResult('chess', outcome, { rival: rv.id }) : Progress.recordLocal();
-    const rated = ai && real && !x.practice && !x.helped && k.kind !== 'magic';
+    const rated = ai && real && !x.practice && !x.helped && !k.magic;
     const elo = rated ? Progress.rateChess(RATING[k.lvl], outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0) : null;
     if (winner) Snd.gong();
     buzz(outcome === 'win' ? [30, 50, 30, 50, 90] : 60);
@@ -357,12 +390,21 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
       }
     }
     if (own) {
-      sel.current = sq;
+      sel.current = who.current = sq;
       selMoves.current = options().filter((m) => m.f === sq);
       Snd.select();
       if (sq === s.fz) flash(L('Zaledenela', 'Frozen'), 'green', L('To potezo se ne more premakniti', 'It cannot move this turn'));
-    } else clearSel();
+    } else {
+      // nasprotnikova figura: samo pokaži, kaj zna in kam lahko gre
+      const same = who.current === sq;
+      clearSel();
+      if (s.b[sq] !== '.' && !same && c.current.info !== false) {
+        who.current = sq;
+        Snd.select();
+      }
+    }
     marks();
+    render();
   };
   /** karta se porabi šele s potezo; skok samo, če je bila poteza res skok */
   const fxOf = (m: ChessMove) => {
@@ -394,7 +436,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
     setThinking(false);
     setSay('');
     scene.current?.setArrows([]);
-    scene.current?.setBottom(next.kind === 'magic' ? 205 : 0);
+    scene.current?.setBottom(bottom(next));
     sync();
     store();
     render();
@@ -417,10 +459,11 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
     let saved: { cfg: ChessConfig; g: Game } | null = null;
     try {
       saved = JSON.parse(localStorage.getItem(CHESS_SAVE) || 'null');
+      if (saved?.cfg) saved.cfg = tidy(saved.cfg);
     } catch {
       saved = null;
     }
-    if (saved?.g?.hist?.length && saved.cfg.kind === cfg.kind && saved.cfg.vs === cfg.vs) {
+    if (saved?.g?.hist?.length && saved.cfg.kind === cfg.kind && saved.cfg.vs === cfg.vs && !!saved.cfg.magic === !!cfg.magic) {
       begin(saved.cfg, saved.g);
       flash(L('Nadaljujeva', 'Welcome back'), 'gold', L('Partija je tam, kjer si jo pustil', 'Your game is where you left it'), 1700);
     } else begin(cfg);
@@ -546,6 +589,9 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
   const a = act.current;
   const p = pend.current;
   const aimed = (a === 'ice' && p.ice >= 0) || (a === 'shield' && p.shield >= 0);
+  const card = who.current >= 0 && cfg.info !== false && myTurn && !busy.current ? facts(who.current) : null;
+  // odigrana karta ni običajna poteza, zato takšne partije analiza ne zna brati
+  const spent = cfg.magic && x.cards.w.length + x.cards.b.length < CARDS.length * 2;
   const canGiveUp = live && ai && x.hist.length >= 2 && !x.practice;
 
   return (
@@ -572,9 +618,10 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
 
       {live && (
         <div className="foot" style={{ pointerEvents: 'none' }}>
-          {hint && !a && <p className="hint">{L('Povleci figuro ali se je dotakni in nato izberi polje.', 'Drag a piece, or tap it and then tap a square.')}</p>}
+          {hint && !a && !card && <p className="hint">{L('Povleci figuro ali se je dotakni in nato izberi polje.', 'Drag a piece, or tap it and then tap a square.')}</p>}
           {a && <p className="hint">{aimed ? L('Pripravljeno. Zdaj odigraj svojo potezo.', 'Ready. Now make your move.') : a === 'swap' && p.a >= 0 ? L('Zdaj izberi še drugo figuro.', 'Now pick the second piece.') : CARD_TEXT[a][sl ? 'doSl' : 'doEn']}</p>}
-          {cfg.kind === 'magic' && (
+          {card && !a && <PieceInfo lang={lang} f={card} />}
+          {cfg.magic && (
             <div className="cards" style={{ pointerEvents: 'auto' }}>
               {CARDS.map((k) => {
                 const side = ai ? me : turn;
@@ -604,12 +651,16 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
       )}
 
       {menu && (
-        <MatchSheet lang={lang} title={sl ? 'Šah' : 'Chess'} changed={JSON.stringify({ ...draft, help: 0, film: 0 }) !== JSON.stringify({ ...cfg, help: 0, film: 0 })} onClose={() => { if (draft.help !== cfg.help || draft.film !== cfg.film) { const n = { ...cfg, help: draft.help, film: draft.film }; c.current = n; setCfg(n); saveCfg(CHESS_KEY, n); marks(); } setMenu(false); }} onStart={() => begin(draft)} onHome={onHome}>
+        <MatchSheet lang={lang} title={sl ? 'Šah' : 'Chess'} changed={JSON.stringify({ ...draft, help: 0, film: 0, info: 0 }) !== JSON.stringify({ ...cfg, help: 0, film: 0, info: 0 })} onClose={() => { if (draft.help !== cfg.help || draft.film !== cfg.film || draft.info !== cfg.info) { const n = { ...cfg, help: draft.help, film: draft.film, info: draft.info }; c.current = n; setCfg(n); saveCfg(CHESS_KEY, n); marks(); } setMenu(false); }} onStart={() => begin(draft)} onHome={onHome}>
           <Seg label={L('S kom', 'With whom')} value={draft.vs} options={[['ai', L('Proti rivalu', 'Versus rival')], ['friends', L('V dvoje', 'Two players')]]} onChange={(vs) => setDraft({ ...draft, vs })} />
           {draft.vs === 'ai' && <RivalPick lang={lang} list={RIVALS.chess} value={draft.lvl - 1} onChange={(i) => setDraft({ ...draft, lvl: (i + 1) as Level })} />}
           <div>
-            <Seg<ChessConfig['kind']> label={L('Način', 'Mode')} value={draft.kind} options={(['game', 'clock', 'magic'] as const).map((k) => [k, KIND_NAME[k][sl ? 0 : 1]])} onChange={(kind) => setDraft({ ...draft, kind })} />
+            <Seg<ChessConfig['kind']> label={L('Način', 'Mode')} value={draft.kind} options={(['game', 'clock'] as const).map((k) => [k, KIND_NAME[k][sl ? 0 : 1]])} onChange={(kind) => setDraft({ ...draft, kind })} />
             <p className="says">{KIND_SAY[draft.kind][sl ? 0 : 1]}</p>
+          </div>
+          <div>
+            <Seg label={L('Dodatki', 'Extras')} value={draft.magic ? 1 : 0} options={[[0, L('Brez dodatkov', 'No extras')], [1, L('Z dodatki', 'With extras')]]} onChange={(v) => setDraft({ ...draft, magic: !!v })} />
+            {draft.magic && <p className="says">{MAGIC_SAY[sl ? 0 : 1]}</p>}
           </div>
           {draft.kind === 'clock' && <Seg label={L('Čas', 'Time')} value={draft.mins} options={[[3, '3 min'], [5, '5 min'], [10, '10 min']]} onChange={(mins) => setDraft({ ...draft, mins })} />}
           {(
@@ -621,6 +672,9 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
                     <Seg label={L('Dvoboji', 'Duels')} value={draft.film === false ? 0 : 1} options={[[1, L('Filmski', 'Cinematic')], [0, L('Hitri', 'Quick')]]} onChange={(v) => setDraft({ ...draft, film: !!v })} />
                   </Field>
                 )}
+                <Field label={L('Podatki o figuri ob dotiku', 'Piece details on tap')}>
+                  <Seg label={L('Podatki o figuri', 'Piece details')} value={draft.info === false ? 0 : 1} options={[[1, L('Pokaži', 'Show')], [0, L('Skrij', 'Hide')]]} onChange={(v) => setDraft({ ...draft, info: !!v })} />
+                </Field>
                 {draft.vs === 'ai' && <><Field label={L('Tvoje figure', 'Your pieces')}>
                   <Seg label={L('Figure', 'Pieces')} value={draft.side} options={[['w', L('Bele', 'White')], ['b', L('Črne', 'Black')]]} onChange={(side) => setDraft({ ...draft, side })} />
                 </Field>
@@ -645,7 +699,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
             {(['q', 'r', 'b', 'n'] as const).map((k) => {
               const m = promo.find((y) => y.promo?.toLowerCase() === k);
               return m ? (
-                <button key={k} aria-label={{ q: L('Dama', 'Queen'), r: L('Trdnjava', 'Rook'), b: L('Lovec', 'Bishop'), n: L('Skakač', 'Knight') }[k]} onClick={() => { setPromo(null); play(m, fxOf(m)); }}>
+                <button key={k} aria-label={{ q: L('Kraljica', 'Queen'), r: L('Trdnjava', 'Rook'), b: L('Lovec', 'Bishop'), n: L('Skakač', 'Knight') }[k]} onClick={() => { setPromo(null); play(m, fxOf(m)); }}>
                   {GLYPH[k] + '\uFE0E'}
                 </button>
               ) : null;
@@ -665,7 +719,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
           onNext={() => begin({ ...cfg, lvl: (cfg.lvl + 1) as Level })}
           onHome={onHome}
         >
-          {cfg.kind !== 'magic' && x.hist.length >= 6 && (
+          {!spent && x.hist.length >= 6 && (
             <Big kind="soft" onClick={() => { tap(); setReview(true); }}>{L('Poglej ključne trenutke', 'See the key moments')}</Big>
           )}
         </EndSheet>
@@ -678,8 +732,8 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
           me={ai ? cfg.side : null}
           flip={flip()}
           scene={scene.current!}
-          onRetry={(s) => begin({ ...cfg, vs: 'ai', kind: 'game', side: s.t }, { ...fresh(cfg, s), practice: true })}
-          onClose={() => { scene.current?.setBottom(0); scene.current?.setArrows([]); sync(); setReview(false); }}
+          onRetry={(s) => begin({ ...cfg, vs: 'ai', kind: 'game', magic: false, side: s.t }, { ...fresh(cfg, s), practice: true })}
+          onClose={() => { scene.current?.setBottom(bottom(cfg)); scene.current?.setArrows([]); sync(); setReview(false); }}
         />
       )}
     </div>

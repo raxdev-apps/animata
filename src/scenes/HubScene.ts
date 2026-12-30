@@ -531,7 +531,8 @@ export class HubScene {
     for (const x of [-1.35, 1.35]) for (const y of [0.05, 2.75]) pts.push(new THREE.Vector3(x, y, 3.2));
     pts.push(new THREE.Vector3(0, 0, 4.55));
     const wide = w > h;
-    const ins = wide ? { t: 70, r: 40, b: 30, l: Math.min(430, w * 0.45) } : { t: 118, r: 18, b: Math.min(405, h * 0.48), l: 18 };
+    const chess = this.focusedGame === 'chess';
+    const ins = wide ? { t: 70, r: 40, b: 30, l: Math.min(430, w * 0.45) } : { t: 118, r: 18, b: Math.min(chess ? 471 : 405, h * (chess ? 0.6 : 0.48)), l: 18 };
     this.goal = fitView(pts, new THREE.Vector3(0, 1.2, 3.2), new THREE.Vector3(0, 0.26, 1), this.camera.fov, w, h, ins);
   }
 

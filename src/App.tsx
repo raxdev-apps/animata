@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Flame, Settings, Users } from 'lucide-react';
+import { ArrowLeftRight, CalendarDays, Flame, MoveUpRight, Settings, Shield, Snowflake, Users } from 'lucide-react';
 import { COPY, Lang } from './engine/i18n';
 import { ClubProfile, Progress } from './engine/progression';
 import { RIVALS, rivalName } from './engine/rivals';
@@ -9,7 +9,7 @@ import { Snd } from './engine/sound';
 import { RakaIcon } from './components/RakaLogo';
 import { Zn } from './components/Zn';
 import { HubScene } from './scenes/HubScene';
-import { CHESS_DEF, CHESS_KEY, ChessKind, KIND_NAME } from './games/chess/config';
+import { CHESS_KEY, ChessKind, KIND_NAME, loadChess } from './games/chess/config';
 import { DARTS_DEF, DARTS_KEY, MODE_NAME } from './games/darts/config';
 import type { ModeId } from './games/darts/dartsModes';
 import { Face } from './ui/Face';
@@ -65,7 +65,10 @@ export default function App() {
     return 'sl';
   });
   const sl = lang === 'sl';
-  const [home, setHome] = useState<Home>(() => loadCfg<Home>(HOME_KEY, { game: 'darts', mode: 'ruleta', chess: 'game' }));
+  const [home, setHome] = useState<Home>(() => {
+    const h = loadCfg<Home>(HOME_KEY, { game: 'darts', mode: 'ruleta', chess: 'game' });
+    return (h.chess as string) === 'magic' ? { ...h, chess: 'game' } : h;
+  });
   const [playing, setPlaying] = useState<Id | null>(null);
   const [settings, setSettings] = useState(false);
   const [snd, setSnd] = useState(() => Snd.isEnabled());
@@ -124,6 +127,7 @@ export default function App() {
     pick(ORDER[(ORDER.indexOf(home.game) + d + ORDER.length) % ORDER.length]);
   };
 
+  const [extras, setExtras] = useState(() => loadChess().magic);
   const [friends, setFriends] = useState(false);
   const play = (withFriends = false) => {
     setFriends(withFriends);
@@ -135,6 +139,7 @@ export default function App() {
 
   const back = useCallback(() => {
     setPlaying(null);
+    setExtras(loadChess().magic);
     setProfile(Progress.getProfile());
   }, []);
 
@@ -253,14 +258,31 @@ export default function App() {
             <Seg<ChessKind>
               label={sl ? 'Način' : 'Mode'}
               value={home.chess}
-              options={(['game', 'clock', 'magic', 'puzzles'] as ChessKind[]).map((m) => [m, KIND_NAME[m][sl ? 0 : 1]])}
+              options={(['game', 'clock', 'puzzles'] as ChessKind[]).map((m) => [m, KIND_NAME[m][sl ? 0 : 1]])}
               onChange={(chess) => {
                 const next = { ...home, chess };
                 setHome(next);
                 saveCfg(HOME_KEY, next);
-                if (chess !== 'puzzles') saveCfg(CHESS_KEY, { ...loadCfg(CHESS_KEY, CHESS_DEF), kind: chess });
+                if (chess !== 'puzzles') saveCfg(CHESS_KEY, { ...loadChess(), kind: chess });
               }}
             />
+          )}
+          {g === 'chess' && home.chess !== 'puzzles' && (
+            <button
+              className="extras"
+              role="switch"
+              aria-checked={extras}
+              onClick={() => {
+                tap();
+                buzz(8);
+                setExtras(!extras);
+                saveCfg(CHESS_KEY, { ...loadChess(), magic: !extras });
+              }}
+            >
+              <span className="ic" aria-hidden="true"><i className="card-ice"><Snowflake size={17} /></i><i className="card-shield"><Shield size={17} /></i><i className="card-leap"><MoveUpRight size={17} /></i><i className="card-swap"><ArrowLeftRight size={17} /></i></span>
+              <span className="tx"><b>{sl ? 'Dodatki' : 'Extras'}</b>{sl ? 'vsak enkrat na partijo' : 'each once per game'}</span>
+              <em />
+            </button>
           )}
           <div className="row">
             <Big onClick={() => play()}>{sl ? 'Igraj' : 'Play'}</Big>

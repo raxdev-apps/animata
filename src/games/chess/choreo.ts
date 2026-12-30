@@ -143,6 +143,40 @@ export function stride(f: Figure, u: number, prev: number, d: number, st: Stage)
   return Math.min(1, (i + inOut(w)) / n);
 }
 
+/** Rokada: kralj počepne, se odrine, zavihti čez trdnjavo in trdo pristane. Vrne delež poti. */
+export function vault(f: Figure, u: number, prev: number, over: number, st: Stage): number {
+  const { x, z } = f.position;
+  const crouch = S(u, 0, 0.2) * (1 - S(u, 0.22, 0.32));
+  const fly = THREE.MathUtils.clamp((u - 0.26) / 0.52, 0, 1);
+  const arc = Math.sin(fly * Math.PI);
+  const land = S(u, 0.76, 0.82) * (1 - S(u, 0.84, 1));
+  // širok vrh loka, da je kralj nad trdnjavo ves čas dovolj visoko
+  f.position.y = Math.pow(arc, 0.72) * (over + 0.22);
+  f.scale.y = 1 - 0.13 * crouch - 0.12 * land + 0.05 * arc;
+  f.rotation.x = 0.2 * crouch + 0.3 * Math.sin(fly * Math.PI * 2) * (fly < 0.5 ? 1 : 0.7) + 0.16 * land;
+  rot(f, 'roke', 0.25 * crouch - 1.5 * arc);
+  rot(f, 'glava', -0.15 * crouch + 0.25 * arc);
+  if (prev < 0.26 && u >= 0.26) {
+    Snd.whoosh();
+    st.dust(x, z, 8, 0.9);
+  }
+  if (prev < 0.78 && u >= 0.78) {
+    Snd.stoneStep(1.9);
+    st.dust(x, z, 18, 1.2);
+    st.shake(0.3);
+  }
+  if (u >= 1) f.scale.y = 1;
+  return fly;
+}
+/** Trdnjava se pod kraljem skrči in pogleda gor. */
+export function duck(f: Figure, u: number): void {
+  const a = S(u, 0.18, 0.4) * (1 - S(u, 0.7, 0.95));
+  f.scale.y = 1 - 0.14 * a;
+  rot(f, 'desna', 0.18 * a);
+  rot(f, 'leva', 0.18 * a);
+  if (u >= 1) f.scale.y = 1;
+}
+
 /** Zamah pred udarcem (u 0 do 1). Ob u = 1 orožje zadene. */
 export function strike(f: Figure, u: number, prev: number, home: THREE.Vector3, dir: THREE.Vector3): void {
   const k = f.userData.kind;
