@@ -9,6 +9,8 @@ import { applyMove, ChessMove, ChessState, GLYPH, inCheck, isW, kingSq, legalMov
 import { ChessCamPreset, ChessScene3D } from './ChessScene3D';
 import { engine } from './engineClient';
 import { fromFen, MATE } from './fastEngine';
+import { loadChess } from './config';
+import { factsOf, movesOf, PieceInfo } from './pieceInfo';
 import { DAILY, PUZZLES } from './puzzles';
 
 const VIEW_KEY = 'raka-chess-view';
@@ -51,6 +53,9 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
   const last = useRef<ChessMove | null>(null);
   const sel = useRef(-1);
   const mv = useRef<ChessMove[]>([]);
+  /** figura, katere podatki so odprti */
+  const [who, setWho] = useState(-1);
+  const [info] = useState(() => loadChess().info !== false);
   const busy = useRef(false);
   const token = useRef(0);
   const live = useRef({ left, errs, helped });
@@ -74,6 +79,7 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     last.current = null;
     sel.current = -1;
     mv.current = [];
+    setWho(-1);
     busy.current = false;
     setIdx(i);
     setLeft(p.n);
@@ -133,6 +139,7 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     busy.current = true;
     sel.current = -1;
     mv.current = [];
+    setWho(-1);
     scene.current?.setArrows([]);
     setNote('');
     marks();
@@ -169,9 +176,20 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
       sel.current = sq;
       mv.current = legalMoves(s.current).filter((m) => m.f === sq);
       Snd.select();
+      setNote('');
+      setWho(sq);
     } else {
       sel.current = -1;
       mv.current = [];
+      // nasprotnikova figura: pokaži, kaj zna in kam lahko gre
+      if (p !== '.' && who !== sq && info) {
+        Snd.select();
+        setNote('');
+        setWho(sq);
+        scene.current?.updateMarkers(s.current, sq, movesOf(s.current, sq), last.current, [], [], true);
+        return;
+      }
+      setWho(-1);
     }
     marks();
   };
@@ -184,6 +202,7 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     scene.current = sc;
     sc.canGrab = (sq) => !busy.current && s.current.b[sq] !== '.' && isW(s.current.b[sq]) === (s.current.t === 'w');
     sc.canMove = (sq) => sc.canGrab(sq) && legalMoves(s.current).some((m) => m.f === sq);
+    if (location.hostname === 'localhost') Object.assign(window, { __rakaXY: (sq: number) => sc.screenOf(sq) });
     sc.isTarget = (sq) => mv.current.some((m) => m.t === sq);
     sc.applyCameraPreset(view, false);
     load(idx);
@@ -205,6 +224,7 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     const a = await engine.think(s.current, { exact: true, depth: 2 * left - 1, ms: 6000 });
     busy.current = false;
     if (my !== token.current || !a.lines[0]) return;
+    setWho(-1);
     if (!helped) {
       sel.current = a.lines[0].f;
       mv.current = legalMoves(s.current).filter((m) => m.f === sel.current);
@@ -220,6 +240,8 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     load(i < 0 ? firstOpen() : i);
   };
   const word = (n: number) => (sl ? `Mat v ${n === 1 ? 'eni potezi' : n === 2 ? 'dveh potezah' : 'treh potezah'}` : `Mate in ${n}`);
+
+  const card = who >= 0 && info ? factsOf(s.current, who) : null;
 
   return (
     <div className="stage side-ui" style={{ background: '#3a2522' }}>
@@ -248,7 +270,7 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
 
       {!win && (
         <div className="foot" style={{ pointerEvents: 'none' }}>
-          <p className="hint" key={note}>{note || `${word(left)}.`}</p>
+          {card && !note ? <PieceInfo lang={lang} f={card} /> : <p className="hint" key={note}>{note || `${word(left)}.`}</p>}
           <div className="acts" style={{ pointerEvents: 'auto' }}>
             <button className="pill" disabled={helped > 1} onClick={() => void askHint()}><Lightbulb size={19} /> {helped ? L('Pokaži potezo', 'Show the move') : L('Namig', 'Hint')}</button>
           </div>

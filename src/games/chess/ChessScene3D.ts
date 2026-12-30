@@ -14,6 +14,7 @@ interface Runner {
   from: number;
   to: number;
 }
+const SHARP_KEY = 'raka-chess-ostrina';
 /** Poteza v teku: hoja, zamah, udarec, umiritev. */
 interface Act {
   move: ChessMove;
@@ -166,6 +167,15 @@ export class ChessScene3D {
     }
     this.fill = new THREE.DirectionalLight(0xffcf9e, 0.8);
     this.fill.position.set(-3, 6, 9);
+    this.full = renderer.getPixelRatio();
+    try {
+      // telefon, ki mu je bilo zadnjič prehudo, začne stopnjo pod polno ostrino in ne spet čisto na vrhu
+      const was = Number(localStorage.getItem(SHARP_KEY)) || 0;
+      if (was > 1 && !isSoftwareGl) this.sharpness(was - 1);
+    } catch {
+      // polna ostrina
+    }
+    if (import.meta.env.VITE_TEST) this.addGauge();
     scene.add(key, this.fill);
 
     this.cavern = buildCavern(!isSoftwareGl);
@@ -560,6 +570,23 @@ export class ChessScene3D {
   /** ali je polje cilj izbrane figure; tak dotik ima prednost pred figuro, ki polje zakriva */
   public isTarget: (sq: number) => boolean = () => false;
 
+  /** koliko dela ima grafika v eni sliki */
+  public load(): Record<string, unknown> {
+    const { renderer: r, scene } = this.studio;
+    const by: Record<string, [number, number]> = {};
+    scene.traverseVisible((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.geometry) return;
+      const n = ((m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3) * ((m as THREE.InstancedMesh).count ?? 1);
+      let top: THREE.Object3D = o;
+      while (top.parent && top.parent !== scene) top = top.parent;
+      const b = (by[`${top.type}${top.id}`] ??= [0, 0]);
+      b[0]++;
+      b[1] += Math.round(n);
+    });
+    return { calls: r.info.render.calls, tris: r.info.render.triangles, tex: r.info.memory.textures, px: r.getPixelRatio(), by };
+  }
+
   /** sredina polja na zaslonu */
   public screenOf(sq: number): [number, number] {
     const r = this.studio.renderer.domElement.getBoundingClientRect();
@@ -877,25 +904,55 @@ export class ChessScene3D {
     cb?.(a.move);
   }
 
-  private pace60 = { n: 0, t: 0, cuts: 0 };
-  /** Če telefon ne zmore, se slika malo zmehča, namesto da bi se zatikala. */
+  private gaps: number[] = [];
+  private seen = 0;
+  private warm = 0;
+  private cuts = 0;
+  private full = 1;
+  /** Ostrina se ravna po telefonu: če slik ni dovolj, se slika malo zmehča, namesto da bi se zatikala. */
   private keepSmooth(now: number): void {
-    if (isSoftwareGl) return;
-    const p = this.pace60;
-    if (!p.t || document.hidden) {
-      p.t = now;
-      p.n = 0;
+    const gap = now - this.seen;
+    this.seen = now;
+    // nalaganje in vrnitev v zavihek ne povesta nič o hitrosti telefona
+    if (!this.army || document.hidden || gap > 400) {
+      this.gaps.length = 0;
+      this.warm = now + 2500;
       return;
     }
-    if (++p.n < 90) return;
-    const ms = (now - p.t) / p.n;
-    p.t = now;
-    p.n = 0;
-    if (ms < 27 || ms > 400 || p.cuts > 3) return;
-    p.cuts++;
+    if (now < this.warm) return;
+    this.gaps.push(gap);
+    if (this.gaps.length < 90) return;
+    const g = this.gaps.sort((x, y) => x - y);
+    const mid = g[45];
+    this.gauge?.(mid, g[86]);
+    this.gaps = [];
+    if (isSoftwareGl || mid < 24 || this.cuts > 3) return;
+    this.sharpness(this.cuts + 1);
+    try {
+      localStorage.setItem(SHARP_KEY, String(this.cuts));
+    } catch {
+      // naslednjič pač začne pri polni ostrini
+    }
+  }
+  private sharpness(cuts: number): void {
+    this.cuts = cuts;
     const r = this.studio.renderer;
-    r.setPixelRatio(Math.max(0.9, r.getPixelRatio() * 0.8));
-    this.onResize();
+    r.setPixelRatio(Math.max(0.9, this.full * Math.pow(0.8, cuts)));
+  }
+
+  /** Merilnik za preizkusno različico: slike na sekundo, ostrina in grafični čip. */
+  private gauge: ((mid: number, slow: number) => void) | null = null;
+  private addGauge(): void {
+    const el = document.createElement('div');
+    el.className = 'gauge';
+    el.textContent = 'meri …';
+    this.container.appendChild(el);
+    const gl = this.studio.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const chip = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '').replace(/^ANGLE \(|\)$/g, '').split(',').slice(0, 2).join(',').slice(0, 44);
+    this.gauge = (mid, slow) => {
+      el.textContent = `${Math.round(1000 / mid)} slik/s, najmanj ${Math.round(1000 / slow)} · ostrina ${this.studio.renderer.getPixelRatio().toFixed(1).replace('.', ',')} · ${chip}`;
+    };
   }
 
   /** Vojska ni nikoli čisto mirna: glave se ozirajo, izbrana figura se zbudi. */
@@ -923,9 +980,15 @@ export class ChessScene3D {
     }
   }
 
+  private frame = 0;
   private tick = (): void => {
     if (!this.active) return;
     const now = performance.now();
+    // zasloni s 120 slikami na sekundo bi samo praznili baterijo, 60 je dovolj
+    if (!isSoftwareGl && now - this.lastTime < 9.5) {
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
     const rawDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
     const t = now / 1000;
@@ -1076,6 +1139,10 @@ export class ChessScene3D {
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.24;
     }
 
+    // figure večinoma stojijo: sence se vsako sliko rišejo samo med potezo in vlečenjem
+    const sm = this.studio.renderer.shadowMap;
+    sm.autoUpdate = false;
+    if (this.anim || this.shards.length || this.toppled || this.dragging || this.frame++ % 4 === 0) sm.needsUpdate = true;
     this.studio.renderer.render(this.studio.scene, this.camera);
     this.camera.position.copy(rest);
     this.keepSmooth(now);

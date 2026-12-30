@@ -1,5 +1,6 @@
 import React from 'react';
 import { Lang } from '../../engine/i18n';
+import { attacked, ChessMove, ChessState, isW, legalMoves } from './chessEngine';
 import { drawPiece } from './pieceArt';
 
 interface Bio {
@@ -27,6 +28,27 @@ export interface PieceFacts {
   danger: boolean;
   castle: boolean;
   spell?: 'ice' | 'shield';
+}
+
+/** Kam bi šla figura, če bi bila na potezi njena stran. */
+export function movesOf(s: ChessState, sq: number): ChessMove[] {
+  const w = isW(s.b[sq]);
+  if (w === (s.t === 'w')) return legalMoves(s).filter((m) => m.f === sq);
+  return legalMoves({ ...s, t: w ? 'w' : 'b', ep: -1, fz: undefined, sh: undefined }).filter((m) => m.f === sq && !m.castle && m.cap?.toLowerCase() !== 'k');
+}
+export function factsOf(s: ChessState, sq: number, ms = movesOf(s, sq)): PieceFacts | null {
+  const piece = s.b[sq];
+  if (!piece || piece === '.') return null;
+  const w = isW(piece);
+  const foe = w !== (s.t === 'w');
+  return {
+    piece,
+    foe,
+    moves: new Set(ms.map((m) => m.t)).size,
+    danger: foe ? legalMoves(s).some((m) => m.t === sq && m.cap) : attacked(s.b, sq, !w),
+    castle: ms.some((m) => m.castle),
+    spell: sq === s.fz ? 'ice' : sq === s.sh ? 'shield' : undefined,
+  };
 }
 
 /** Kartica figure, ki se je igralec dotakne. */

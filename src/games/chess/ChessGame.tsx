@@ -13,7 +13,7 @@ import { chessTalk } from './chessTalk';
 import { CHESS_KEY, CHESS_SAVE, ChessConfig, KIND_NAME, KIND_SAY, loadChess, MAGIC_SAY, tidy } from './config';
 import { engine } from './engineClient';
 import { Card, CARD_TEXT, CARDS, canSwap, doSwap, enchant, leaps, MagicTurn } from './magic';
-import { PieceFacts, PieceInfo } from './pieceInfo';
+import { factsOf, movesOf, PieceInfo } from './pieceInfo';
 import { Review } from './Review';
 
 type Col = 'w' | 'b';
@@ -137,30 +137,6 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
   /** poteze izbrane figure, s kartami vred */
   const options = (): ChessMove[] => [...legalMoves(g.current.s), ...(pend.current.leap ? leaps(g.current.s) : [])];
 
-  /** kam bi šla figura, če bi bila na potezi njena stran */
-  const movesOf = (sq: number): ChessMove[] => {
-    const { s } = g.current;
-    const w = isW(s.b[sq]);
-    if (w === (s.t === 'w')) return options().filter((m) => m.f === sq);
-    return legalMoves({ ...s, t: w ? 'w' : 'b', ep: -1, fz: undefined, sh: undefined }).filter((m) => m.f === sq && !m.castle && m.cap?.toLowerCase() !== 'k');
-  };
-  const facts = (sq: number): PieceFacts | null => {
-    const { s } = g.current;
-    const piece = s.b[sq];
-    if (!piece || piece === '.') return null;
-    const w = isW(piece);
-    const foe = w !== (s.t === 'w');
-    const ms = movesOf(sq);
-    return {
-      piece,
-      foe,
-      moves: new Set(ms.map((m) => m.t)).size,
-      danger: foe ? legalMoves(s).some((m) => m.t === sq && m.cap) : attacked(s.b, sq, !w),
-      castle: ms.some((m) => m.castle),
-      spell: sq === s.fz ? 'ice' : sq === s.sh ? 'shield' : undefined,
-    };
-  };
-
   const marks = () => {
     const { s, last } = g.current;
     const p = pend.current;
@@ -176,7 +152,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
       if (act.current === 'swap') pick = p.a < 0 ? all.filter((x) => own(x) && all.some((y) => canSwap(s, x, y))) : all.filter((y) => canSwap(s, p.a, y));
     }
     const foe = who.current >= 0 && s.b[who.current] !== '.' && isW(s.b[who.current]) !== (s.t === 'w');
-    if (foe && sel.current < 0 && !act.current) scene.current?.updateMarkers(s, who.current, movesOf(who.current), last, danger, pick, true);
+    if (foe && sel.current < 0 && !act.current) scene.current?.updateMarkers(s, who.current, movesOf(s, who.current), last, danger, pick, true);
     else scene.current?.updateMarkers(s, act.current === 'swap' ? p.a : sel.current, selMoves.current, last, danger, pick);
     scene.current?.setMagic([s.fz ?? -1, p.ice].filter((x) => x >= 0), [s.sh ?? -1, p.shield].filter((x) => x >= 0));
   };
@@ -452,7 +428,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
       return !busy.current && !over.current && !act.current && human(s.t) && s.b[sq] !== '.' && isW(s.b[sq]) === (s.t === 'w') && s.fz !== sq;
     };
     // samo za samodejne preizkuse na lokalnem strežniku
-    if (location.hostname === 'localhost') Object.assign(window, { __raka: (f: number, t: number) => { clickRef.current(f); clickRef.current(t); }, __rakaXY: (sq: number) => sc.screenOf(sq) });
+    if (location.hostname === 'localhost') Object.assign(window, { __raka: (f: number, t: number) => { clickRef.current(f); clickRef.current(t); }, __rakaXY: (sq: number) => sc.screenOf(sq), __rakaInfo: () => sc.load() });
     sc.canMove = (sq) => sc.canGrab(sq) && options().some((m) => m.f === sq);
     sc.isTarget = (sq) => selMoves.current.some((m) => m.t === sq);
     sc.applyCameraPreset(view, false);
@@ -589,7 +565,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, onHome }) =>
   const a = act.current;
   const p = pend.current;
   const aimed = (a === 'ice' && p.ice >= 0) || (a === 'shield' && p.shield >= 0);
-  const card = who.current >= 0 && cfg.info !== false && myTurn && !busy.current ? facts(who.current) : null;
+  const card = who.current >= 0 && cfg.info !== false && myTurn && !busy.current ? factsOf(x.s, who.current, isW(x.s.b[who.current]) === (turn === 'w') ? options().filter((m) => m.f === who.current) : undefined) : null;
   // odigrana karta ni običajna poteza, zato takšne partije analiza ne zna brati
   const spent = cfg.magic && x.cards.w.length + x.cards.b.length < CARDS.length * 2;
   const canGiveUp = live && ai && x.hist.length >= 2 && !x.practice;
