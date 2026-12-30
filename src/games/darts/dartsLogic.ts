@@ -1,12 +1,6 @@
-import * as THREE from 'three';
-
-import { isSoftwareGl } from '../../engine/threeUtils';
-
-const isSoftware = () => isSoftwareGl;
 export const TAU = Math.PI * 2;
-export const RIM = 1.1;
 
-export type WheelId = 'roulette' | 'dart' | 'mini';
+export type WheelId = 'roulette' | 'dart' | 'blue' | 'mini';
 export type VenueId = 'lounge' | 'neon' | 'yacht' | 'alpine';
 export type InOutMode = 'straight' | 'double' | 'master';
 export type AiLevelId = 'rookie' | 'club' | 'pro' | 'champion';
@@ -36,6 +30,8 @@ export interface WheelDef {
   numOnRim: boolean;
   order: number[];
   center: WheelCenter[];
+  /** majhne tarčice sredi polja: petkratne točke */
+  spots?: { at: number; r: number };
   bands: WheelBand[];
   color: (i: number, num: number, m: number) => string;
 }
@@ -54,19 +50,23 @@ export const WHEELS: Record<WheelId, WheelDef> = {
     name: 'Roulette',
     scale: 1,
     coMax: 110,
-    numR: 0.715,
+    numR: 0.898,
     numFs: 0.078,
     numOnRim: false,
     order: [
       0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18,
       29, 7, 28, 12, 35, 3, 26,
     ],
-    center: [{ r: 0.14, zero: true }],
+    center: [
+      { r: 0.062, pts: 50, label: 'BULL', dbl: true },
+      { r: 0.135, pts: 25, label: '25' },
+    ],
+    // od sredine ven: polje, trojni obroč, globoki žepki, številke
     bands: [
-      { r0: 0.14, r1: 0.42, m: 1 },
-      { r0: 0.42, r1: 0.52, m: 3 },
-      { r0: 0.52, r1: 0.88, m: 1 },
-      { r0: 0.88, r1: 1, m: 2 },
+      { r0: 0.135, r1: 0.475, m: 1 },
+      { r0: 0.475, r1: 0.56, m: 3 },
+      { r0: 0.56, r1: 0.795, m: 2 },
+      { r0: 0.795, r1: 1, m: 1 },
     ],
     color: (i, num, m) => (num === 0 ? 'g' : i % 2 ? 'r' : 'b') + (m === 1 ? '.s' : '.x'),
   },
@@ -80,39 +80,43 @@ export const WHEELS: Record<WheelId, WheelDef> = {
     numOnRim: true,
     order: [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5],
     center: [
-      { r: 0.055, pts: 50, label: 'BULL', dbl: true },
-      { r: 0.115, pts: 25, label: '25' },
+      { r: 0.0374, pts: 50, label: 'BULL', dbl: true },
+      { r: 0.0935, pts: 25, label: '25' },
     ],
     bands: [
-      { r0: 0.115, r1: 0.55, m: 1 },
-      { r0: 0.55, r1: 0.63, m: 3 },
-      { r0: 0.63, r1: 0.9, m: 1 },
-      { r0: 0.9, r1: 1, m: 2 },
+      { r0: 0.0935, r1: 0.5824, m: 1 },
+      { r0: 0.5824, r1: 0.6294, m: 3 },
+      { r0: 0.6294, r1: 0.9529, m: 1 },
+      { r0: 0.9529, r1: 1, m: 2 },
     ],
     color: (i, _num, m) => (m === 1 ? (i % 2 ? 'w.s' : 'b.s') : i % 2 ? 'g.x' : 'r.x'),
   },
+  // modra je klasična tarča v drugih barvah; definicija se doda spodaj
+  blue: {} as WheelDef,
   mini: {
     id: 'mini',
-    name: 'Mini 1–11',
-    scale: 0.92,
+    name: '1–12',
+    scale: 1,
     coMax: 110,
-    numR: 0.76,
+    numR: 1.05,
     numFs: 0.115,
-    numOnRim: false,
-    order: [1, 8, 3, 10, 5, 2, 7, 4, 9, 6, 11],
-    center: [{ r: 0.16, zero: true }],
-    bands: [
-      { r0: 0.16, r1: 0.3, m: 1 },
-      { r0: 0.3, r1: 0.37, m: 5 },
-      { r0: 0.37, r1: 0.55, m: 1 },
-      { r0: 0.55, r1: 0.63, m: 3 },
-      { r0: 0.63, r1: 0.88, m: 1 },
-      { r0: 0.88, r1: 1, m: 2 },
+    numOnRim: true,
+    order: [12, 5, 9, 2, 11, 4, 7, 1, 10, 3, 8, 6],
+    center: [
+      { r: 0.0588, pts: 50, label: 'BULL', dbl: true },
+      { r: 0.1294, pts: 25, label: '25' },
     ],
-    color: (i, num, m) =>
-      m === 5 ? (i % 2 ? 'au2' : 'au') : (num === 11 ? 'w' : i % 2 ? 'b' : 'r') + (m === 1 ? '.s' : '.x'),
+    spots: { at: 0.7647, r: 0.0365 },
+    bands: [
+      { r0: 0.1294, r1: 0.5412, m: 1 },
+      { r0: 0.5412, r1: 0.6118, m: 3 },
+      { r0: 0.6118, r1: 0.9176, m: 1 },
+      { r0: 0.9176, r1: 1, m: 2 },
+    ],
+    color: (i, _num, m) => (m === 1 ? (i % 2 ? 'w.s' : 'b.s') : i % 2 ? 'b.x' : 'r.x'),
   },
 };
+WHEELS.blue = { ...WHEELS.dart, id: 'blue', name: 'Blue' };
 
 export interface VenueDef {
   id: VenueId;
@@ -203,9 +207,9 @@ export interface AiLevelDef {
 export const aiSigma = (wheel: WheelId, lv: AiLevelId): number => AI_LEVELS[lv].sigma * (wheel === 'roulette' ? 1.22 : 1);
 
 export const AI_LEVELS: Record<AiLevelId, AiLevelDef> = {
-  rookie: { id: 'rookie', labelSl: 'Začetnik', labelEn: 'Rookie', stars: 1, sigma: 0.2, timing: 0.16, windComp: 0.3, strat: 'single' },
-  club: { id: 'club', labelSl: 'Klubski', labelEn: 'Club', stars: 2, sigma: 0.125, timing: 0.1, windComp: 0.65, strat: 'mixed' },
-  pro: { id: 'pro', labelSl: 'Mojster', labelEn: 'Pro', stars: 3, sigma: 0.096, timing: 0.055, windComp: 0.85, strat: 'triple' },
+  rookie: { id: 'rookie', labelSl: 'Začetnik', labelEn: 'Rookie', stars: 1, sigma: 0.29, timing: 0.16, windComp: 0.3, strat: 'single' },
+  club: { id: 'club', labelSl: 'Klubski', labelEn: 'Club', stars: 2, sigma: 0.15, timing: 0.1, windComp: 0.65, strat: 'mixed' },
+  pro: { id: 'pro', labelSl: 'Mojster', labelEn: 'Pro', stars: 3, sigma: 0.1, timing: 0.055, windComp: 0.85, strat: 'triple' },
   champion: { id: 'champion', labelSl: 'Šampion', labelEn: 'Champion', stars: 4, sigma: 0.07, timing: 0.03, windComp: 0.95, strat: 'triple' },
 };
 
@@ -284,7 +288,11 @@ export function evalLocal3D(wheelId: WheelId, nx: number, ny: number, zeroBonus:
   if (num === 0) {
     return { zero: true, kind: 'zero', idx, r0: prev, r1: 1, num: 0, mult: 1, pts: zp, label: '0', isDouble: false };
   }
-  const m = b.m;
+  let m = b.m;
+  if (w.spots) {
+    const a = Math.PI / 2 - idx * seg;
+    if (Math.hypot(nx - Math.cos(a) * w.spots.at, ny - Math.sin(a) * w.spots.at) < w.spots.r) m = 5;
+  }
   return {
     idx,
     num,
@@ -443,186 +451,3 @@ export function pickAiTarget3D(
 /**
  * Generates a crisp 1024x1024 CanvasTexture for the 3D spinning wheel face.
  */
-export function buildWheelTexture(renderer: THREE.WebGLRenderer, wheelId: WheelId): THREE.CanvasTexture {
-  const w = WHEELS[wheelId];
-  const size = isSoftware() ? 1024 : 2048; // ob približanju med merjenjem ostane ostro
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d')!;
-
-  const cx = size / 2;
-  const cy = size / 2;
-  const R = size / (2 * RIM); // so RIM * R == size / 2 (outer circle matches CircleGeometry edge!)
-
-  ctx.save();
-  ctx.translate(cx, cy);
-
-  const n = w.order.length;
-  const seg = TAU / n;
-  const innerR = w.center[w.center.length - 1].r;
-
-  // Outer walnut wood rim
-  const rimG = ctx.createRadialGradient(0, 0, R * 0.98, 0, 0, R * RIM);
-  rimG.addColorStop(0, '#180f08');
-  rimG.addColorStop(0.45, '#4b2d17');
-  rimG.addColorStop(0.82, '#2d1a0d');
-  rimG.addColorStop(1, '#140b05');
-  ctx.beginPath();
-  ctx.arc(0, 0, R * RIM, 0, TAU);
-  ctx.fillStyle = rimG;
-  ctx.fill();
-
-  const goldLin = ctx.createLinearGradient(-R, -R, R, R);
-  goldLin.addColorStop(0, '#fff2c4');
-  goldLin.addColorStop(0.35, '#e2b857');
-  goldLin.addColorStop(0.68, '#9a7122');
-  goldLin.addColorStop(1, '#f6dc8e');
-
-  // Rim inlay diamonds if numbers aren't on rim
-  if (!w.numOnRim) {
-    for (let k = 0; k < 8; k++) {
-      ctx.save();
-      ctx.rotate((k * TAU) / 8 + seg / 2);
-      ctx.translate(0, -R * 1.05);
-      const s = R * 0.025;
-      ctx.beginPath();
-      ctx.moveTo(0, -s);
-      ctx.lineTo(s * 0.65, 0);
-      ctx.lineTo(0, s);
-      ctx.lineTo(-s * 0.65, 0);
-      ctx.closePath();
-      ctx.fillStyle = goldLin;
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  // Sector gradients (warm rich luxury palette)
-  const mk = (a: string, b: string) => {
-    const g = ctx.createRadialGradient(0, 0, R * innerR, 0, 0, R);
-    g.addColorStop(0, a);
-    g.addColorStop(1, b);
-    return g;
-  };
-  const COL: Record<string, CanvasGradient> = {
-    'r.s': mk('#6e101c', '#b31b2f'),
-    'r.x': mk('#c01a2e', '#d81f35'),
-    'b.s': mk('#141112', '#262124'),
-    'b.x': mk('#231d20', '#2e272b'),
-    'g.s': mk('#0a4f34', '#149461'),
-    'g.x': mk('#0f8a56', '#12a566'),
-    'w.s': mk('#c9b58d', '#f5e8cb'),
-    'w.x': mk('#dfd0ad', '#fff6df'),
-    au: mk('#a87e22', '#fae29e'),
-    au2: mk('#7d5c18', '#deb44b'),
-  };
-
-  for (let i = 0; i < n; i++) {
-    const a0 = -Math.PI / 2 + i * seg - seg / 2;
-    const a1 = a0 + seg;
-    for (const b of w.bands) {
-      ctx.beginPath();
-      ctx.arc(0, 0, b.r1 * R, a0, a1);
-      ctx.arc(0, 0, b.r0 * R, a1, a0, true);
-      ctx.closePath();
-      ctx.fillStyle = COL[w.color(i, w.order[i], b.m)] || COL['b.s'];
-      ctx.fill();
-    }
-  }
-
-  // Fine radial metallic wire dividers
-  ctx.strokeStyle = goldLin;
-  ctx.lineWidth = R * 0.005;
-  for (let i = 0; i < n; i++) {
-    const a = -Math.PI / 2 + i * seg - seg / 2;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * R * innerR, Math.sin(a) * R * innerR);
-    ctx.lineTo(Math.cos(a) * R, Math.sin(a) * R);
-    ctx.stroke();
-  }
-
-  // Concentric wire rings
-  const radii = [...new Set(w.bands.flatMap((b) => [b.r0, b.r1]))].filter((r) => r > innerR);
-  for (const r of radii) {
-    ctx.beginPath();
-    ctx.arc(0, 0, R * r, 0, TAU);
-    ctx.lineWidth = Math.max(2, R * (r === 1 ? 0.015 : 0.008));
-    ctx.strokeStyle = goldLin;
-    ctx.stroke();
-  }
-
-  // Center discs (bull / zero)
-  for (let k = w.center.length - 1; k >= 0; k--) {
-    const cen = w.center[k];
-    const g = ctx.createRadialGradient(-R * cen.r * 0.25, -R * cen.r * 0.25, 0, 0, 0, R * cen.r);
-    if (cen.zero) {
-      g.addColorStop(0, '#22c47e');
-      g.addColorStop(1, '#084f33');
-    } else if (cen.dbl) {
-      g.addColorStop(0, '#f03e52');
-      g.addColorStop(1, '#7a101d');
-    } else {
-      g.addColorStop(0, '#1ead72');
-      g.addColorStop(1, '#085234');
-    }
-    ctx.beginPath();
-    ctx.arc(0, 0, R * cen.r, 0, TAU);
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = goldLin;
-    ctx.lineWidth = Math.max(2, R * 0.009);
-    ctx.stroke();
-  }
-
-  // Center label
-  const inner = w.center[0];
-  if (inner.zero) {
-    ctx.fillStyle = '#f5fff8';
-    ctx.font = `800 ${Math.round(R * 0.13)}px Rubik, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('0', 0, 2);
-  }
-
-  // Sector numbers
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = `800 ${Math.round(R * w.numFs)}px Rubik, sans-serif`;
-  for (let i = 0; i < n; i++) {
-    const a = -Math.PI / 2 + i * seg;
-    ctx.save();
-    ctx.rotate(a + Math.PI / 2);
-    ctx.shadowColor = 'rgba(0,0,0,0.85)';
-    ctx.shadowBlur = 5;
-    ctx.fillStyle = w.numOnRim
-      ? '#f7dca0'
-      : w.color(i, w.order[i], 1)[0] === 'w'
-      ? '#261c12'
-      : w.order[i] === 0
-      ? '#e8fff3'
-      : '#faf2e1';
-    ctx.fillText(String(w.order[i]), 0, -R * w.numR);
-    ctx.restore();
-  }
-
-  // x5 marker on mini wheel
-  const b5 = w.bands.find((b) => b.m === 5);
-  if (b5) {
-    ctx.font = `800 ${Math.round(R * (b5.r1 - b5.r0) * 0.62)}px Rubik, sans-serif`;
-    ctx.fillStyle = 'rgba(38,24,6,0.85)';
-    for (let i = 0; i < n; i++) {
-      ctx.save();
-      ctx.rotate(-Math.PI / 2 + i * seg + Math.PI / 2);
-      ctx.fillText('×5', 0, -R * ((b5.r0 + b5.r1) / 2));
-      ctx.restore();
-    }
-  }
-
-  ctx.restore();
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  return tex;
-}

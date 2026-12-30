@@ -55,7 +55,7 @@ export interface Fx {
 
 export const ROUNDS = 5;
 export const CRICKET = [20, 19, 18, 17, 16, 15, 25];
-export const wheelFor = (m: ModeId, chosen: WheelId): WheelId => (m === 'ruleta' ? 'roulette' : m === 'x01' ? chosen : 'dart');
+export const wheelFor = (m: ModeId, chosen: WheelId): WheelId => (m === 'ruleta' ? 'roulette' : m === 'x01' || chosen === 'blue' ? chosen : 'dart');
 
 export function newMatch(rules: Rules, names: { name: string; ai: boolean }[]): Match {
   return {
@@ -96,6 +96,7 @@ export function callHit(call: Call, h: DartHit): boolean {
 export function ruletaPts(h: DartHit, call: Call | null, power: Power[]): number {
   if (h.miss) return 0;
   if (h.zero) return 50;
+  if (h.kind === 'bull') return h.pts; // sredina nima barve, zato napoved ne velja
   let p = h.pts;
   if (call) p = callHit(call, h) ? p * 2 : Math.floor(p / 2);
   if (power.some((x) => x.idx === h.idx && x.kind === 'x2')) p *= 2;
@@ -106,7 +107,7 @@ const clone = (m: Match): Match => ({ ...m, players: m.players.map((p) => ({ ...
 const closedByAll = (m: Match, k: number): boolean => m.players.every((p) => p.marks[k] >= 3);
 
 /** T16 je za poznavalce, 3×16 razume vsak. */
-export const nice = (l: string): string => l.replace(/^S(?=\d)/, '').replace(/^D(?=\d)/, '2×').replace(/^T(?=\d)/, '3×').replace(/^BULL$/, '50');
+export const nice = (l: string): string => l.replace(/^S(?=\d)/, '').replace(/^D(?=\d)/, '2×').replace(/^T(?=\d)/, '3×').replace(/^5×(?=\d)/, '5×').replace(/^BULL$/, '50');
 
 export function applyDart(prev: Match, h: DartHit, sl: boolean): [Match, Fx] {
   const m = clone(prev);
@@ -130,7 +131,11 @@ export function applyDart(prev: Match, h: DartHit, sl: boolean): [Match, Fx] {
     add(n);
     m.throws[m.throws.length - 1] = `+${n}`;
     const pw = m.power.find((x) => x.idx === h.idx && !h.miss && !h.zero);
-    if (h.zero) {
+    if (h.kind === 'bull') {
+      fx.title = h.isDouble ? 'Bull!' : sl ? 'Sredina!' : 'Outer bull!';
+      fx.tone = 'gold';
+      fx.sub = `+${n}`;
+    } else if (h.zero) {
       fx.title = sl ? 'Zelena!' : 'Green!';
       fx.tone = 'green';
       fx.sub = '+50';

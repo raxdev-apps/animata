@@ -7,9 +7,9 @@ import { Snd } from '../../engine/sound';
 import { YOU } from '../../ui/Face';
 import { buzz, EndInfo, EndSheet, Field, firstUnbeaten, loadCfg, MatchSheet, RivalPick, saveCfg, Seg, Side, tap, TopBar, useHint } from '../../ui/ui';
 import { AI_LEVELS, AiLevelId, aiSigma, DartHit, evalLocal3D, findCheckout, InOutMode, VenueId, VENUES, WheelId, WHEELS } from './dartsLogic';
-import { aiCall, aiTarget, applyDart, Call, callHit, CRICKET, Match, ModeId, newMatch, nextTurn, nice, ROUNDS, wheelFor, wouldWin } from './dartsModes';
+import { aiCall, aiTarget, applyDart, Call, callHit, CRICKET, Match, ModeId, newMatch, nextTurn, nice, ROUNDS, ruletaPts, wheelFor, wouldWin } from './dartsModes';
 import { DARTS_DEF, DARTS_KEY, DartsConfig, MODE_NAME, MODE_SAY } from './config';
-import { DartsScene3D } from './DartsScene3D';
+import { DartsScene3D, Form } from './DartsScene3D';
 import { talk } from './rivalTalk';
 
 const LEVELS: AiLevelId[] = ['rookie', 'club', 'pro', 'champion'];
@@ -47,7 +47,8 @@ export const DartsGame: React.FC<Props> = ({ lang, friends = false, onExit }) =>
   const [calm, setCalm] = useState(false);
   const [wind, setWind] = useState(0);
   const [air, setAir] = useState(false);
-  const [hint, hintDone] = useHint('darts-2');
+  const [swing, setSwing] = useState<Form | null>(null);
+  const [hint, hintDone] = useHint('darts-3');
   const [callHint, callHintDone] = useHint('darts-call');
 
   const st = useRef({ cfg, match, menu, end, busy, wind });
@@ -240,20 +241,23 @@ export const DartsGame: React.FC<Props> = ({ lang, friends = false, onExit }) =>
     if (!mount.current) return;
     const s = new DartsScene3D(mount.current, {
       onDartImpact: (x, y) => impact.current(x, y),
-      onThrow: () => {
+      onThrow: (form?: Form) => {
         setAir(true);
+        if (form) setSwing(form);
         if (!st.current.match.players[st.current.match.cur].ai) Snd.whoosh();
       },
       label: (x, y) => {
         const m = st.current.match;
         const h = evalLocal3D(m.rules.wheel, x, y, false);
         if (h.miss) return '✕';
-        if (h.zero) return '50';
+        if (h.zero) return m.rules.mode === 'ruleta' ? '50' : '0';
         const pre = h.kind === 'bull' ? '' : h.mult === 2 ? '2×' : h.mult === 3 ? '3×' : h.mult === 5 ? '5×' : '';
-        const hitCall = !!m.call && callHit(m.call, h);
+        const bull = h.kind === 'bull';
+        const hitCall = !!m.call && !bull && callHit(m.call, h);
         label.current?.classList.toggle('good', hitCall);
-        const ok = m.call ? (hitCall ? ' ×2' : ' ½') : '';
-        return `${pre}${h.kind === 'bull' ? h.pts : h.num}${ok}`;
+        // pri ruleti pokaži kar točke, ki jih prinese met
+        if (m.rules.mode === 'ruleta') return String(ruletaPts(h, m.call, m.power));
+        return `${pre}${h.kind === 'bull' ? h.pts : h.num}`;
       },
       slow: (x, y) => {
         const m = st.current.match;
@@ -371,8 +375,9 @@ export const DartsGame: React.FC<Props> = ({ lang, friends = false, onExit }) =>
 
       <div className="foot" style={{ pointerEvents: 'none', opacity: air ? 0 : 1, transition: 'opacity .15s' }}>
         {mine && (canCall ? !callHint && hint : hint) && (
-          <p className="hint">{L('Drži prst na tarči. Ko krog postane zelen, spusti.', 'Hold your finger on the board. When the circle turns green, let go.')}</p>
+          <p className="hint">{L('Podrsaj, da nameriš. Nato puščico vrzi s hitrim potegom navzgor.', 'Slide to aim. Then throw with a quick flick up.')}</p>
         )}
+        {mine && !hint && swing && match.throws.length > 0 && <p className="hint" key={me.darts}>{swingText(swing, sl)}</p>}
         {canCall && callHint && <p className="hint">{L('Najprej napovej. Prava napoved podvoji točke, napačna jih razpolovi.', 'Make your call first. A right call doubles the points, a wrong one halves them.')}</p>}
         {canCall && (
           <div className="calls" style={{ pointerEvents: 'auto' }}>
@@ -420,6 +425,11 @@ export const DartsGame: React.FC<Props> = ({ lang, friends = false, onExit }) =>
           <details className="more">
             <summary>{L('Več nastavitev', 'More settings')}</summary>
             <div>
+              {draft.mode !== 'ruleta' && (
+                <Field label={L('Tarča', 'Board')}>
+                  <Seg<WheelId> label={L('Tarča', 'Board')} value={draft.mode === 'x01' ? draft.wheel : draft.wheel === 'blue' ? 'blue' : 'dart'} options={[['dart', L('Klasična', 'Classic')], ['blue', L('Modra', 'Blue')], ...(draft.mode === 'x01' ? ([['mini', '1–12'], ['roulette', L('Ruleta', 'Roulette')]] as [WheelId, string][]) : [])]} onChange={(wheel) => setDraft({ ...draft, wheel })} />
+                </Field>
+              )}
               {draft.mode === 'x01' && (
                 <>
                   <Field label={L('Začetne točke', 'Start from')}>
@@ -427,9 +437,6 @@ export const DartsGame: React.FC<Props> = ({ lang, friends = false, onExit }) =>
                   </Field>
                   <Field label={L('Zaključek', 'Finish on')}>
                     <Seg<InOutMode> label={L('Zaključek', 'Finish')} value={draft.out} options={[['straight', L('Katerokoli', 'Any')], ['double', L('Dvojno', 'Double')], ['master', L('Dvojno ali trojno', 'Double or treble')]]} onChange={(out) => setDraft({ ...draft, out })} />
-                  </Field>
-                  <Field label={L('Tarča', 'Board')}>
-                    <Seg<WheelId> label={L('Tarča', 'Board')} value={draft.wheel} options={[['dart', L('Klasična', 'Classic')], ['roulette', L('Ruleta', 'Roulette')], ['mini', '1–11']]} onChange={(wheel) => setDraft({ ...draft, wheel })} />
                   </Field>
                   <Seg label={L('Vrtenje', 'Spin')} value={draft.spin ? 1 : 0} options={[[0, L('Tarča miruje', 'Board is still')], [1, L('Tarča se vrti', 'Board spins')]]} onChange={(v) => setDraft({ ...draft, spin: !!v })} />
                 </>
@@ -465,6 +472,15 @@ function makeMatch(c: DartsConfig, lang: Lang): Match {
       ? [{ name: sl ? 'Ti' : 'You', ai: false }, { name: rivalShort(RIVALS.darts[LEVELS.indexOf(c.aiLevel)], lang), ai: true }]
       : Array.from({ length: c.count }, (_, i) => ({ name: sl ? `Igralec ${i + 1}` : `Player ${i + 1}`, ai: false }));
   return newMatch({ mode: c.mode, start: c.start, out: c.out, wheel: wheelFor(c.mode, c.wheel) }, names);
+}
+
+/** Kratek nauk o zadnjem zamahu. */
+function swingText({ q, dev }: Form, sl: boolean): string {
+  const v = Math.abs(q) / 0.12;
+  const h = Math.abs(dev) / 0.07;
+  if (v < 1 && h < 1) return sl ? 'Čist zamah.' : 'Clean throw.';
+  if (v >= h) return q > 0 ? (sl ? 'Premočno, zato višje.' : 'Too hard, so it went high.') : sl ? 'Prešibko, zato nižje.' : 'Too soft, so it dropped.';
+  return dev > 0 ? (sl ? 'Zamah v desno.' : 'Pulled right.') : sl ? 'Zamah v levo.' : 'Pulled left.';
 }
 
 /** Prostor, ki ga tarči pustijo gumbi. */
