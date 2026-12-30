@@ -1,3 +1,6 @@
 Glasova igre sta narejena s programom Piper.
 glas-sl.mp3: model sl_SI-artur-medium, zbirka ARTUR (studio), CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, https://huggingface.co/datasets/ppisljar/artur_studio_tts/
 glas-en.mp3: model en_US-ljspeech-high, zbirka LJ Speech, javna last, https://keithito.com/LJ-Speech-Dataset/
+
+Prepoznavalnik govora (uho/posluh.bin) je lastna mreža, naučena samo na računalniško sestavljenem govoru. Glasovi Piper, uporabljeni pri učenju:
+LibriTTS-R (CC BY 4.0), VCTK (CC BY 4.0), ARTUR (CC BY 4.0), Sharvard (CC BY 3.0), LJ Speech (javna last), češki, slovaški, poljski in romunski glasovi NabuCasa/OHF in MC Speech (CC0), italijanski glas Paola (https://huggingface.co/datasets/paolapersico1/Voice-Dataset-Italian).

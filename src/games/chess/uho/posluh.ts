@@ -228,9 +228,11 @@ export class OwnEar {
     note(`${raw} = ${f.slice(0, 3).map((q) => `${q.text} ${q.score.toFixed(1)}`).join(' / ')} (${rel.toFixed(2)}, ${Math.round(performance.now() - t0)} ms)`);
     if (rel < DEAF) return this.onHeard([], true);
     this.onStep(4);
-    this.onHeard(close(f), true, rel < SURE);
+    this.onHeard(close(f), true, rel < bar(f[0].text));
   }
 }
+/** kratki ukazi in samo polje se v klepetu hitreje pojavijo po naključju, zato morajo biti bolj jasni */
+const bar = (t: string) => (/^[a-h][1-8]$/.test(t) || !/[1-8]$/.test(t) ? -0.3 : SURE);
 /** ocena na izgovorjen glas: 0 je popolno ujemanje */
 export const rate = (f: Found[], raw: string): number => (f.length ? f[0].score / Math.max(12, raw.length) : -9);
 /** najboljši in tisti, ki so mu zelo blizu */
