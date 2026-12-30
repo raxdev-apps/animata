@@ -9,7 +9,8 @@ import { BIO } from '../pieceInfo';
 import { EAR_TEXT } from '../glas/Glas';
 import { read } from '../glas/govor';
 import { hush, say } from '../glas/povej';
-import { canListen, Ear, EarState } from '../glas/poslusaj';
+import type { EarState } from '../glas/poslusaj';
+import { AnyEar, canListen, makeEar } from '../glas/uho';
 import { HIGH, Studio3D } from './Studio3D';
 
 const ORDER: Kind[] = ['k', 'q', 'r', 'b', 'n', 'p'];
@@ -52,7 +53,7 @@ export const Studio: React.FC<{ lang: Lang; side?: 'w' | 'k'; onClose: () => voi
   const info = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const st = useRef<Studio3D | null>(null);
-  const ear = useRef<Ear | null>(null);
+  const ear = useRef<AnyEar | null>(null);
   const [k, setK] = useState<Kind>('k');
   const [white, setWhite] = useState(side === 'w');
   const [busy, setBusy] = useState(true);
@@ -126,10 +127,10 @@ export const Studio: React.FC<{ lang: Lang; side?: 'w' | 'k'; onClose: () => voi
   // figuro lahko tudi pokličeš
   useEffect(() => {
     if (!mic) return;
-    const e = new Ear(lang, (t) => {
+    const e = makeEar(lang, (t) => {
       const h = t.map((x) => read(x, lang)).find((x) => x.men.length);
       if (h) goRef.current(h.men[0]);
-    }, setState);
+    }, setState, () => ({ legal: [], mode: 'men' }));
     ear.current = e;
     e.want(true);
     return () => e.end();

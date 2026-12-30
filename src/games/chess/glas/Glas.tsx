@@ -1,14 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, X } from 'lucide-react';
 import type { Lang } from '../../../engine/i18n';
-import { Gumb, Ikona, Okno, Stikalo } from '../../../ui/kamen/Kamen';
+import { Gumb, Ikona, Izbira, Okno, Stikalo } from '../../../ui/kamen/Kamen';
 import { Snd } from '../../../engine/sound';
 import { tap } from '../../../ui/ui';
 import { BIO } from '../pieceInfo';
 import { LESSONS, read, squareName, teach } from './govor';
 import { learned, unlearn } from './moj';
 import { loadVoice } from './povej';
-import { askMic, BROWSER, canListen, Ear, earLog, EarState, Step } from './poslusaj';
+import { BROWSER, earLog, EarState, Step } from './poslusaj';
+import { adapt } from '../uho/razvozlaj';
+import { canHear, OwnEar } from '../uho/posluh';
+import { initialChess, legalMoves } from '../chessEngine';
+import { AnyEar, askMic, canListen, canWeb, engine, Kinds, makeEar, setEngine } from './uho';
 
 export const EAR_TEXT: Record<Exclude<EarState, 'off' | 'on'>, [string, string]> = {
   sleep: ['Dotakni se mikrofona in povej potezo.', 'Tap the microphone and say your move.'],
@@ -66,29 +70,41 @@ export const GlasOkno: React.FC<{ lang: Lang; onClose: () => void }> = ({ lang, 
   const [count, setCount] = useState(() => learned(lang));
   const at = useRef(n);
   at.current = n;
-  const ear = useRef<Ear | null>(null);
+  const ear = useRef<AnyEar | null>(null);
+  const [kind, setKind] = useState<Kinds>(engine);
+  const bar = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!on) return;
-    const e = new Ear(lang, (texts, final) => {
-      setHeard(texts[0]);
+    const e: AnyEar = makeEar(lang, (texts, final) => {
       const k = at.current;
+      if (!texts.length && k < 0) return setHeard(L('… nisem razumel', '… not understood'));
+      if (texts.length) setHeard(texts[0]);
       if (!final || k < 0) return;
       const [piece, sq] = LESSONS[k];
-      const h = read(texts[0], lang);
-      const right = h.men[0] === piece && h.squares[0] === sq;
-      if (!right) texts.slice(0, 3).forEach((t) => teach(t, piece, sq, lang));
+      if (e instanceof OwnEar) {
+        const h = texts.length ? read(texts[0], lang) : null;
+        const right = h?.men[0] === piece && h.squares[0] === sq;
+        // kašelj ali tuja beseda ne sme postati izgovorjava
+        if (!adapt(e.raw, piece, sq, lang) && !right) return setHeard(L('… še enkrat, prosim', '… once more, please'));
+      }
+      else {
+        const h = read(texts[0], lang);
+        if (h.men[0] !== piece || h.squares[0] !== sq) texts.slice(0, 3).forEach((t) => teach(t, piece, sq, lang));
+      }
       setCount(learned(lang));
       // tudi če ni slišal pravilno, si je zapomnil, kako zveni
       Snd.select();
       setN(k + 1 < LESSONS.length ? k + 1 : -2);
       setHeard('');
       e.reset();
-    }, setState);
+    }, setState, () => ({ legal: legalMoves(initialChess()), mode: 'all' }));
+    if (e instanceof OwnEar) e.onLevel = (v) => bar.current?.style.setProperty('--glas', String(v));
     e.onStep = (s) => setStep((x) => (s > x ? s : x));
     ear.current = e;
     e.want(true);
     return () => e.end();
-  }, [on, lang]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, lang, kind]);
   const mic = () => {
     Snd.init();
     if (on && state === 'on') {
@@ -115,6 +131,7 @@ export const GlasOkno: React.FC<{ lang: Lang; onClose: () => void }> = ({ lang, 
             <MikGumb lang={lang} state={on ? state : 'off'} onClick={mic} />
             <p role="status">{bad || (!on ? L('Dotakni se mikrofona in povej potezo.', 'Tap the microphone and say a move.') : heard ? <>{L('Slišim: ', 'I hear: ')}<b className="slisi">{heard}</b></> : state === 'on' ? L('Poslušam …', 'Listening …') : L('Čakam na dovoljenje za mikrofon …', 'Waiting for microphone permission …'))}</p>
           </div>
+          <i ref={bar} className="glasnost" aria-hidden="true" />
           <div className="koraki" aria-hidden="true">{STEPS.map((t, k) => <span key={t} className={step > k ? 'da' : ''}>{t}</span>)}</div>
           <div className="ucenje">
             {n >= 0 ? (
@@ -140,7 +157,13 @@ export const GlasOkno: React.FC<{ lang: Lang; onClose: () => void }> = ({ lang, 
         ).map(([a, b]) => <li key={a}><b>»{a}«</b><span>{b}</span></li>)}
       </ul>
       <p className="mali">{L('Če črke ne sliši dobro, povej besedo: Ankaran, Bled, Celje, Drava, Evropa, Fala, Gorica, Hrastnik. Na primer »kmet na Evropa štiri«.', 'If a letter is misheard, say a word instead: alpha, bravo, charlie, delta, echo, foxtrot, golf, hotel.')}</p>
-      <p className="mali">{L('Govor prepozna brskalnik, pri tem lahko zvok pošlje svojemu ponudniku. Igra posnetkov ne shranjuje.', 'Your browser recognises the speech and may send the sound to its provider. The game stores no recordings.')}</p>
+      {canHear() && canWeb() && (
+        <div className="niz">
+          <h3>{L('Kdo posluša', 'Who listens')}</h3>
+          <Izbira label={L('Kdo posluša', 'Who listens')} value={kind} options={[['own', L('Igra', 'The game')], ['web', L('Brskalnik', 'The browser')]]} onChange={(k) => { setEngine(k); setKind(k); setState('off'); setStep(0); }} />
+        </div>
+      )}
+      <p className="mali">{kind === 'own' ? L('Govor prepozna igra sama, brez interneta. Zvok ne zapusti te naprave.', 'The game recognises speech by itself, without internet. The sound never leaves this device.') : L('Govor prepozna brskalnik, pri tem lahko zvok pošlje svojemu ponudniku.', 'Your browser recognises the speech and may send the sound to its provider.')}</p>
       <Slisano sl={!i} />
     </Okno>
   );

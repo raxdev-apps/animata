@@ -15,7 +15,8 @@ import { CHESS_KEY, CHESS_SAVE, ChessConfig, KIND_NAME, loadChess, MODE_NAME, ti
 import { engine } from './engineClient';
 import { EAR_TEXT, MikGumb, Slisano, StikaloGlasu } from './glas/Glas';
 import { Answer, Kind, squareName, teach, understand, whole } from './glas/govor';
-import { canListen, Ear, EarState } from './glas/poslusaj';
+import type { EarState } from './glas/poslusaj';
+import { AnyEar, canListen, makeEar } from './glas/uho';
 import { hush, loadVoice, say as tell } from './glas/povej';
 import { Card, CARD_TEXT, CARDS, canSwap, doSwap, enchant, leaps, MagicTurn } from './magic';
 import { MalaPlosca } from './MalaPlosca';
@@ -129,7 +130,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   const [view, setView] = useState<ChessCamPreset>(() => loadCfg(VIEW_KEY, { v: 'classic' as ChessCamPreset }).v);
 
   // glasovna igra
-  const ear = useRef<Ear | null>(null);
+  const ear = useRef<AnyEar | null>(null);
   const [earState, setEarState] = useState<EarState>('off');
   const [mute, setMute] = useState(false);
   const [heard, setHeard] = useState('');
@@ -517,15 +518,25 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   };
   const answerRef = useRef(answer);
   answerRef.current = answer;
-  const hearRef = useRef<(t: string[], final: boolean) => void>(() => undefined);
-  hearRef.current = (texts, final) => {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const hearRef = useRef<(t: string[], final: boolean, unsure?: boolean) => void>(() => undefined);
+  hearRef.current = (texts, final, unsure) => {
     if (menuRef.current || over.current || busy.current || !human(g.current.s.t)) return;
+    if (!texts.length) {
+      // slišal je govor, ukaza pa v njem ni
+      setHeard('');
+      if (!askRef.current) setNote({ h: L('Nisem razumel', 'I did not catch that'), t: L('Povej na primer: kmet na E4.', 'Say for example: pawn to E4.') });
+      return;
+    }
     setHeard(texts[0]);
     const h = held.current && Date.now() - held.current.at < 9000 ? held.current : undefined;
     const open = promo ? { moves: promo, promo: true } : askRef.current ? { moves: askRef.current.moves, move: askRef.current.moves.length === 1 ? askRef.current.moves[0] : undefined } : undefined;
     const at = { s: g.current.s, legal: options(), held: h, open };
     if (final) {
-      const a = understand(texts, at, lang);
+      let a = understand(texts, at, lang);
+      if (unsure && a.do === 'play' && !open) a = { do: 'ask', move: a.move };
+      if (unsure && (a.do === 'no' || a.do === 'cmd')) a = { do: 'what' };
       if (a.do === 'ask' || a.do === 'which' || a.do === 'what' || a.do === 'none' || a.do === 'hold') {
         if (!askRef.current) missed.current = { t: texts, at: Date.now() };
       } else if (a.do !== 'play' || !askRef.current) missed.current = null;
@@ -609,7 +620,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   useEffect(() => {
     if (!cfg.voice || !canListen()) return;
     void loadVoice(lang);
-    const e = new Ear(lang, (t, f) => hearRef.current(t, f), setEarState);
+    const e = makeEar(lang, (t, f, u) => hearRef.current(t, f, u), setEarState, () => ({ legal: optionsRef.current(), mode: 'all' }));
     ear.current = e;
     return () => {
       e.end();

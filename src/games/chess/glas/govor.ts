@@ -347,15 +347,8 @@ function bySound(texts: string[], x: Scene, lang: Lang): Answer | null {
   return l.length > 1 && l.length < 4 ? { do: 'which', moves: l } : null;
 }
 
-/** Igralec je potrdil, kaj je hotel reči: zapomni si, kako je to zvenelo. Vrne, koliko novega se je naučila. */
-export function teach(text: string, piece: Kind, sq: number, lang: Lang): number {
-  const k = BOOK[lang];
-  const { say } = k;
-  const h = sound(text, lang);
-  const parts = [say.men[piece], say.to, say.files[sq & 7], say.ranks[sq >> 3]];
-  const want = parts.join('');
-  if (h.length < 5 || h.length > want.length * 1.7 || apart(h, want) > 0.52) return 0;
-  // poravnava: kateri del slišanega pripada figuri, črki in številki
+/** poravnava: do katerega mesta v slišanem seže vsak znak pričakovanega */
+export function cuts(h: string, want: string): number[] {
   const n = h.length;
   const m = want.length;
   const d = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, j) => (i && j ? 0 : (i + j) * 0.8)));
@@ -367,6 +360,17 @@ export function teach(text: string, piece: Kind, sq: number, lang: Lang): number
     else if (j && Math.abs(d[i][j] - d[i][j - 1] - 0.8) < 1e-9) j--;
     else i--;
   }
+  return cut;
+}
+/** Igralec je potrdil, kaj je hotel reči: zapomni si, kako je to zvenelo. Vrne, koliko novega se je naučila. */
+export function teach(text: string, piece: Kind, sq: number, lang: Lang): number {
+  const k = BOOK[lang];
+  const { say } = k;
+  const h = sound(text, lang);
+  const parts = [say.men[piece], say.to, say.files[sq & 7], say.ranks[sq >> 3]];
+  const want = parts.join('');
+  if (h.length < 5 || h.length > want.length * 1.7 || apart(h, want) > 0.52) return 0;
+  const cut = cuts(h, want);
   const slots: (Slot | null)[] = [`m${piece}`, null, `f${sq & 7}`, `r${sq >> 3}`];
   const taken = (w: string, s: Slot) => {
     const lists: [Slot, string[]][] = [...(Object.keys(k.men) as Kind[]).map((p) => [`m${p}`, [...k.men[p], ...mine(lang, `m${p}`)]] as [Slot, string[]]), ...k.files.map((l, i) => [`f${i}`, [...l, ...mine(lang, `f${i}`)]] as [Slot, string[]]), ...k.ranks.map((l, i) => [`r${i}`, [...l, ...mine(lang, `r${i}`)]] as [Slot, string[]])];

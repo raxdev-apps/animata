@@ -200,18 +200,3 @@ export class Ear {
     }
   }
 }
-/** Ob vklopu enkrat vpraša za mikrofon, da se to ne zgodi šele sredi partije. */
-export function askMic(lang: Lang): Promise<EarState> {
-  return new Promise((ok) => {
-    if (!canListen()) return ok('lang');
-    let t = 0;
-    const done = (s: EarState) => {
-      clearTimeout(t);
-      e.end();
-      ok(s);
-    };
-    const e = new Ear(lang, () => 0, (s) => s !== 'off' && done(s));
-    t = window.setTimeout(() => done('denied'), 45000);
-    e.want(true);
-  });
-}
