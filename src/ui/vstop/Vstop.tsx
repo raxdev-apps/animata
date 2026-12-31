@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { IkonaIgre } from './Ikona';
 import { Swords, Volume2, VolumeX } from 'lucide-react';
 import { Cry, cry, cryReady, Glasba, Theme, THEME } from '../../engine/glasba';
 import type { Lang } from '../../engine/i18n';
@@ -308,6 +309,7 @@ export const Vstop: React.FC<{ lang: Lang; awake: boolean; onAwake: () => void; 
         <small>{SLOGAN[lang]}</small>
       </h1>
       {!up && <p className="vabi">{L('Dotakni se kamna', 'Touch the stone')}</p>}
+      <IkonaIgre lang={lang} className="zgoraj-levo" />
       <button type="button" className="utisaj" aria-label={snd ? L('Izklopi zvok', 'Turn sound off') : L('Vklopi zvok', 'Turn sound on')} onClick={() => { Snd.setEnabled(!snd); setSnd(!snd); }}>{snd ? <Volume2 size={24} /> : <VolumeX size={24} />}</button>
       <div className="spodaj">
         {up && <Gumb pri icon={<Swords size={27} />} onClick={onPlay}>{L('Igraj', 'Play')}</Gumb>}

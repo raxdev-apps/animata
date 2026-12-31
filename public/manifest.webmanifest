@@ -1,0 +1,17 @@
+{
+  "name": "Animata · RAXDEV",
+  "short_name": "Animata",
+  "description": "Živi šah: kamnite figure oživijo na tvoj glas ali dotik.",
+  "id": "/animata/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0f10",
+  "theme_color": "#0b0f10",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maska-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

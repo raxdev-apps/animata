@@ -222,3 +222,10 @@
 @media (orientation: portrait) and (min-height: 741px) and (max-width: 699px) { .pult:not(.brez), .pult.govor:not(.brez) { --mini: min(27dvh, 53vw); } }
 @media (orientation: portrait) and (min-width: 700px) { .pult:not(.brez) .dejanja .gumb > span { font-size: 16px; } }
 @media (orientation: landscape) and (max-height: 500px) { .studio .vrsta-f { padding-right: 54px; } .studio .vrsta-f .medal { zoom: .68; } }
+/* ikona igre: klik zamenja temen in zlat rob */
+.ikona-igre { position: relative; flex: none; width: 48px; height: 48px; padding: 0; border: 0; background: none; cursor: pointer; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .75)); transition: transform .18s; -webkit-tap-highlight-color: transparent; } .ikona-igre:active { transform: scale(.93); } .ikona-igre:focus-visible { outline: 3px solid #ffd57e; outline-offset: 3px; border-radius: 13px; }
+.ikona-igre img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity .3s; } .ikona-igre.temna img + img, .ikona-igre.zlata img:first-child { opacity: 0; }
+.ikona-igre.zgoraj-levo { position: absolute; z-index: 3; left: 12px; top: calc(12px + var(--st)); }
+.vrh .ikona-igre + .znak-napis { margin-left: -3px; min-width: 0; } .vrh .ikona-igre + .znak-napis svg { width: clamp(96px, 32vw, 178px); }
+@media (min-width: 900px) { .ikona-igre { width: 60px; height: 60px; } .vrh .ikona-igre + .znak-napis svg { width: 214px; } }
+@media (max-width: 379px) { .vrh { gap: 6px; } .vrh .ikona-igre { width: 42px; height: 42px; } }

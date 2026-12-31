@@ -7,6 +7,7 @@ import { initRxCloudBridge } from './engine/rxCloud';
 import { Snd } from './engine/sound';
 import { Glasba } from './engine/glasba';
 import { NAME } from './engine/ime';
+import { IkonaIgre } from './ui/vstop/Ikona';
 import napis from './ui/vstop/napis.svg?raw';
 import { MikPovsod } from './games/chess/glas/MikPovsod';
 import { Povsod, useUkazi } from './games/chess/glas/povsod';
@@ -20,16 +21,14 @@ import domovSiroko from './ui/kamen/assets/domov-siroko.webp';
 
 // vsaka igra se naloži šele, ko jo igralec odpre
 const load = {
-  darts: () => import('./games/darts/DartsGame'),
   chess: () => import('./games/chess/ChessGame'),
   puzzles: () => import('./games/chess/ChessPuzzles'),
 };
 const ChessPuzzles = lazy(() => load.puzzles().then((m) => ({ default: m.ChessPuzzles })));
-const DartsGame = lazy(() => load.darts().then((m) => ({ default: m.DartsGame })));
 const Studio = lazy(() => import('./games/chess/studio/Studio'));
 const ChessGame = lazy(() => load.chess().then((m) => ({ default: m.ChessGame })));
 
-type Play = 'chess' | 'puzzles' | 'darts';
+type Play = 'chess' | 'puzzles';
 
 const MODES: { id: Mode; face: Portrait; sl: string; en: string }[] = [
   { id: 'plain', face: 'wk', sl: 'Prava pravila in pravi boj figur. Šteje za rejting.', en: 'Real rules, real battles. Counts for your rating.' },
@@ -134,7 +133,6 @@ export default function App() {
         <Suspense fallback={null}>
           {playing === 'chess' && <ChessGame lang={lang} friends={friends} resume={resume} onHome={back} />}
           {playing === 'puzzles' && <ChessPuzzles lang={lang} onHome={back} />}
-          {playing === 'darts' && <DartsGame lang={lang} friends={friends} onExit={back} />}
         </Suspense>
       )}
 
@@ -142,6 +140,7 @@ export default function App() {
       <main className="domov kamen" style={{ ...back1, ...(playing ? { display: 'none' } : {}) }} inert={!!page || gate}>
         <div>
           <div className="vrh">
+            <IkonaIgre lang={lang} />
             <button type="button" className="znak-napis" aria-label={L(`${NAME}, začetni zaslon`, `${NAME}, start screen`)} onClick={() => { tap(); setGate(true); }} dangerouslySetInnerHTML={{ __html: napis }} />
             {shopOn && <Ikona label={L('Trgovina in menjalnica', 'Shop and exchange')} onClick={openRxShop}><Gem size={23} /></Ikona>}
             <Ikona label={L('Nastavitve', 'Settings')} onClick={() => setSettings(true)}><Settings size={23} /></Ikona>
@@ -197,13 +196,12 @@ export default function App() {
               <div data-pit="9"><b>{profile.gamesWon}</b><span>{L('zmag', 'wins')}</span></div>
               <div data-pit="9"><b>{profile.bestStreak}</b><span>{L('najdaljši niz', 'best streak')}</span></div>
             </div>
-            <Gumb onClick={() => start('darts')}>{L('Pikado (v pripravi)', 'Darts (in progress)')}</Gumb>
             <a className="tiho" style={{ textAlign: 'center' }} href="https://raxdevlab.com/" target="_blank" rel="noopener noreferrer">{L('Več iger na raxdevlab.com', 'More games on raxdevlab.com')}</a>
           </Okno>
         </div>
       )}
 
-      {playing !== 'darts' && <MikPovsod lang={lang} quiet={playing === 'chess'} />}
+      <MikPovsod lang={lang} quiet={playing === 'chess'} />
       {note && <div role="status" className="note">{note}</div>}
     </div>
   );

@@ -2,7 +2,7 @@ export type Lang = 'sl' | 'en';
 
 export const COPY = {
   sl: {
-    subtitle: 'Pikado in šah v toplem klubu',
+    subtitle: 'Živi šah na tvoj glas',
     enterClub: 'Vstopi v salon',
     chooseGame: 'Izberi igro',
     chooseSubtitle: 'Pomakni se čez kartico za 3D predogled · Klikni za igro',
@@ -14,7 +14,7 @@ export const COPY = {
     streak: 'Niz zmag',
     wins: 'Zmage',
     controlsHint: 'Klikni ali pritisni Enter za vstop · M za zvok',
-    backToHub: 'RAKAGAME',
+    backToHub: 'Animata',
     menu: 'Meni',
     undo: 'Razveljavi',
     playAgain: 'Igraj znova',
@@ -57,10 +57,10 @@ export const COPY = {
         ],
       },
     },
-    ranks: ['Novinec', 'Klubski gost', 'Poznavalec', 'Mojster salona', 'Velemojster', 'Legenda RAKAGAME'],
+    ranks: ['Novinec', 'Oproda', 'Vitez', 'Čuvaj jame', 'Velemojster', 'Legenda jame'],
   },
   en: {
-    subtitle: 'Darts and chess in one warm club',
+    subtitle: 'Living chess, moved by your voice',
     enterClub: 'Enter the Lounge',
     chooseGame: 'Choose your game',
     chooseSubtitle: 'Hover any card to inspect in 3D · Click to play',
@@ -72,7 +72,7 @@ export const COPY = {
     streak: 'Win Streak',
     wins: 'Victories',
     controlsHint: 'Click or press Enter to start · M to mute',
-    backToHub: 'RAKAGAME',
+    backToHub: 'Animata',
     menu: 'Menu',
     undo: 'Undo',
     playAgain: 'Play Again',
@@ -115,6 +115,6 @@ export const COPY = {
         ],
       },
     },
-    ranks: ['Newcomer', 'Club Member', 'Connoisseur', 'Lounge Master', 'Grandmaster', 'RAKAGAME Legend'],
+    ranks: ['Newcomer', 'Squire', 'Knight', 'Cave Warden', 'Grandmaster', 'Cave Legend'],
   },
 } as const;

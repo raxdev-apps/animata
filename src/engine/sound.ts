@@ -1,4 +1,4 @@
-// Unified procedural Web Audio sound synthesizer for RAKAGAME
+// Unified procedural Web Audio sound synthesizer for Animata
 const STORAGE_KEY = 'rakagame-sound-v2';
 
 class SoundEngine {

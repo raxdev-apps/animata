@@ -667,6 +667,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
       return !busy.current && !over.current && !act.current && human(s.t) && s.b[sq] !== '.' && isW(s.b[sq]) === (s.t === 'w') && s.fz !== sq;
     };
     // samo za samodejne preizkuse na lokalnem strežniku
+    if (import.meta.env.VITE_TEST) Object.assign(window, { __scena: scene });
     if (location.hostname === 'localhost') Object.assign(window, { __raka: (f: number, t: number) => { clickRef.current(f); clickRef.current(t); }, __rakaXY: (sq: number) => sc.screenOf(sq), __rakaInfo: () => sc.load() });
     sc.canMove = (sq) => sc.canGrab(sq) && options().some((m) => m.f === sq);
     sc.isTarget = (sq) => selMoves.current.some((m) => m.t === sq);

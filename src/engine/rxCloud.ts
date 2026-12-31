@@ -54,7 +54,7 @@ export interface RxState {
   status: RxCloudStatus;
 }
 
-const SYNC_KEYS = ['rakagame-club-profile-v2', 'rakagame-lang', 'rakagame-sound-v2', 'raka-chess-v2', RX_KEY];
+const SYNC_KEYS = ['rakagame-club-profile-v2', 'rakagame-lang', 'rakagame-sound-v2', 'raka-chess-v4', RX_KEY];
 
 let initialized = false;
 let currentState: RxState = {
@@ -100,7 +100,7 @@ function bootRxCloud(rx: RxCloudAPI): void {
   });
 
   rx.init({
-    app: 'rakagame',
+    app: 'rakagame', // prejšnje ime igre: na to oznako so vezani nakupi in napredek, zato ostane
     keys: SYNC_KEYS,
     slot: '[data-rx-slot]',
     compact: true,

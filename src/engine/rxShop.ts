@@ -41,8 +41,8 @@ export function initRxShop(lang: () => Lang, say: (m: string) => void): void {
   const w = window as unknown as RxWindow;
   if (shop || !w.RXShop) return;
   w.RX_ECONOMY_APP = {
-    sl: ['mRX zaslužiš z vsako odigrano partijo, za zmago več. Igra dveh na isti napravi prinese manj.', 'Oprema je samo za videz. Prednosti v igri ne moreš kupiti.', 'Zlate puščice so brezplačne po 7 dneh igranja.', 'Za najvišjo stopnjo v klubu dobiš 10 💎.'],
-    en: ['You earn mRX with every match you play, and more when you win. Two players on one device earn less.', 'Gear only changes the look. You can’t buy an advantage.', 'Golden darts are free after 7 days of play.', 'The top club rank gives you 10 💎.'],
+    sl: ['mRX zaslužiš z vsako odigrano partijo, za zmago več. Igra dveh na isti napravi prinese manj.', 'Prednosti v igri ne moreš kupiti.', 'Za najvišjo stopnjo dobiš 10 💎.'],
+    en: ['You earn mRX with every match you play, and more when you win. Two players on one device earn less.', 'You can’t buy an advantage.', 'The top rank gives you 10 💎.'],
   };
   try {
     shop = w.RXShop.init({
@@ -55,8 +55,6 @@ export function initRxShop(lang: () => Lang, say: (m: string) => void): void {
           wait: { sl: 'nov niz začneš z naslednjo zmago', en: 'your next win starts a new streak' },
           ready: () => Progress.lostStreak() >= 2 || (lang() === 'sl' ? 'Zdaj nimaš prekinjenega niza.' : 'You have no broken streak right now.'),
           give: () => Progress.restoreStreak() },
-        { id: 'zlate_puscice', gem: 4, once: true, days: 7, toggle: true, icon: svg('<path d="M8 46L30 24" stroke="#fff4c2" stroke-width="4" stroke-linecap="round"/><path d="M24 30L36 18" stroke="#e8b95b" stroke-width="9" stroke-linecap="round"/><path d="M36 18l2-12 5 5 5 5-12 2z" fill="#f0c24b"/>'),
-          t: { sl: ['Zlate puščice', 'Tvoje puščice pri pikadu so iz zlata.'], en: ['Golden darts', 'Your darts are made of gold.'] } },
       ],
     });
   } catch (e) {
