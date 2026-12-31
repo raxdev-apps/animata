@@ -1,7 +1,7 @@
 import type { Lang } from '../../../engine/i18n';
 import { bytes } from '../army';
 import type { ChessMove } from '../chessEngine';
-import { BROWSER, EarState, note, Step } from '../glas/poslusaj';
+import { BROWSER, EarState, IN_APP, note, Step } from '../glas/poslusaj';
 import mreza from './posluh.bin?url';
 import { Net, RATE } from './mreza';
 import { Decoder, Found, spell } from './razvozlaj';
@@ -133,7 +133,7 @@ export class OwnEar {
     } catch (e) {
       const n = (e as DOMException).name;
       note(`! ${n} (${BROWSER})`);
-      this.set(n === 'NotFoundError' || n === 'NotReadableError' || n === 'OverconstrainedError' ? 'mic' : 'denied');
+      this.set(n === 'NotFoundError' || n === 'NotReadableError' || n === 'OverconstrainedError' ? 'mic' : IN_APP ? 'app' : 'denied');
     } finally {
       this.opening = false;
     }

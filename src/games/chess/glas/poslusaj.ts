@@ -28,11 +28,13 @@ export const canListen = (): boolean => !!Maker();
 const ua = navigator.userAgent;
 const APPLE = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 export const EDGE = /Edg\//.test(ua);
-export const BROWSER = EDGE ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox/.test(ua) ? 'Firefox' : /SamsungBrowser/.test(ua) ? 'Samsung' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '?';
+/** stran je odprta znotraj druge aplikacije (Claude, Instagram …), ki mikrofona ne prepušča */
+export const IN_APP = /; wv\)|\bClaude\b|FBAN|FBAV|Instagram/.test(ua);
+export const BROWSER = IN_APP ? 'aplikacija' : EDGE ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox/.test(ua) ? 'Firefox' : /SamsungBrowser/.test(ua) ? 'Samsung' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '?';
 const PHONE = APPLE || /Android/.test(ua);
 
 /** off: ne posluša, on: posluša, sleep: utihnil po dolgi tišini, ostalo so napake */
-export type EarState = 'off' | 'on' | 'sleep' | 'denied' | 'net' | 'lang' | 'mic' | 'dead' | 'edge';
+export type EarState = 'off' | 'on' | 'sleep' | 'denied' | 'net' | 'lang' | 'mic' | 'dead' | 'edge' | 'app';
 /** do kod pride zvok: 1 mikrofon je odprt, 2 sliši zvok, 3 sliši govor, 4 dobi besedilo */
 export type Step = 0 | 1 | 2 | 3 | 4;
 /** kar je igra slišala, za preizkus */
@@ -185,7 +187,7 @@ export class Ear {
         this.spare = null;
         bad = null;
       }
-      if (bad) return this.set(EDGE && bad !== 'not-allowed' ? 'edge' : bad === 'network' ? 'net' : bad === 'audio-capture' ? 'mic' : bad === 'language-not-supported' ? 'lang' : 'denied');
+      if (bad) return this.set(EDGE && bad !== 'not-allowed' ? 'edge' : bad === 'network' ? 'net' : bad === 'audio-capture' ? 'mic' : bad === 'language-not-supported' ? 'lang' : IN_APP ? 'app' : 'denied');
       if (!any) this.empty++;
       // telefon ob vsakem začetku zapiska, zato po nekaj tihih poskusih počaka na dotik
       if (this.empty >= (PHONE ? 5 : Date.now() - t0 < 1500 ? 6 : 40)) return this.set('sleep');

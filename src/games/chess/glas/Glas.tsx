@@ -16,7 +16,8 @@ import { AnyEar, askMic, canListen, canWeb, engine, Kinds, makeEar, setEngine } 
 
 export const EAR_TEXT: Record<Exclude<EarState, 'off' | 'on'>, [string, string]> = {
   sleep: ['Dotakni se mikrofona in povej potezo.', 'Tap the microphone and say your move.'],
-  denied: ['Mikrofon ni dovoljen. Dovoli ga v brskalniku ob naslovu strani.', 'The microphone is blocked. Allow it in the browser, next to the page address.'],
+  app: ['Ta aplikacija igri ne da mikrofona. Odpri igro v Chromu.', 'This app does not give the game a microphone. Open the game in Chrome.'],
+  denied: ['Mikrofon ni dovoljen. Dovoli ga ob naslovu strani. Če si v drugi aplikaciji, odpri igro v Chromu.', 'The microphone is blocked. Allow it next to the page address. If you are inside another app, open the game in Chrome.'],
   net: ['Brskalnik ne doseže storitve za govor. Preveri internet ali odpri igro v Chromu.', 'The browser cannot reach its speech service. Check the internet or open the game in Chrome.'],
   dead: ['Brskalnik se ne odziva. Dovoli mikrofon ob naslovu strani in jo osveži.', 'The browser does not respond. Allow the microphone next to the address and reload.'],
   edge: ['Edge trenutno ne prepozna govora. Odpri igro v Chromu.', 'Edge cannot recognise speech right now. Open the game in Chrome.'],
@@ -27,7 +28,7 @@ export const EAR_TEXT: Record<Exclude<EarState, 'off' | 'on'>, [string, string]>
 export const MikGumb: React.FC<{ lang: Lang; state: EarState; onClick: () => void; className?: string }> = ({ lang, state, onClick, className = '' }) => (
   <Gumb
     className={`mik ${state} ${className}`}
-    icon={state === 'denied' || state === 'mic' || state === 'lang' ? <MicOff size={23} /> : <Mic size={23} />}
+    icon={state === 'denied' || state === 'app' || state === 'mic' || state === 'lang' ? <MicOff size={23} /> : <Mic size={23} />}
     on={state === 'on'}
     aria-label={lang === 'sl' ? 'Mikrofon' : 'Microphone'}
     title={lang === 'sl' ? 'Mikrofon' : 'Microphone'}
@@ -58,6 +59,7 @@ export const StikaloGlasu: React.FC<{ lang: Lang; on: boolean; onChange: (v: boo
   );
 };
 
+const LINK = import.meta.env.VITE_TEST ? 'https://claude.ai/artifact/UcGb1ECPGpy349zox5SXME' : location.href.split('#')[0];
 /** Preizkus mikrofona, učenje govora in seznam ukazov. */
 export const GlasOkno: React.FC<{ lang: Lang; onClose: () => void }> = ({ lang, onClose }) => {
   const i = lang === 'sl' ? 0 : 1;
@@ -67,6 +69,7 @@ export const GlasOkno: React.FC<{ lang: Lang; onClose: () => void }> = ({ lang, 
   const [heard, setHeard] = useState('');
   const [on, setOn] = useState(false);
   const [n, setN] = useState(-1);
+  const [copied, setCopied] = useState(false);
   const [count, setCount] = useState(() => learned(lang));
   const at = useRef(n);
   at.current = n;
@@ -134,7 +137,16 @@ export const GlasOkno: React.FC<{ lang: Lang; onClose: () => void }> = ({ lang, 
           <i ref={bar} className="glasnost" aria-hidden="true" />
           <div className="koraki" aria-hidden="true">{STEPS.map((t, k) => <span key={t} className={step > k ? 'da' : ''}>{t}</span>)}</div>
           <div className="ucenje">
-            {n >= 0 ? (
+            {on && (state === 'app' || state === 'denied') ? (
+              <>
+                <b className="ovira">{L('Igra te ne sliši', 'The game cannot hear you')}</b>
+                <span>{EAR_TEXT[state][i]}</span>
+                <span>{L('Kopiraj povezavo in jo prilepi v naslovno vrstico Chroma:', 'Copy the link and paste it into the address bar in Chrome:')}</span>
+                <input className="slisano" readOnly value={LINK} onFocus={(e) => e.target.select()} aria-label={L('Povezava', 'Link')} />
+                <Gumb onClick={() => void navigator.clipboard?.writeText(LINK).then(() => setCopied(true), () => setCopied(false))}>{copied ? L('Kopirano', 'Copied') : L('Kopiraj povezavo', 'Copy link')}</Gumb>
+                <button type="button" className="tiho" onClick={() => { tap(); ear.current?.wake(); }}>{L('Poskusi znova', 'Try again')}</button>
+              </>
+            ) : n >= 0 ? (
               <>
                 <span>{L('Povej', 'Say')} ({n + 1}/{LESSONS.length})</span>
                 <b>{line}</b>

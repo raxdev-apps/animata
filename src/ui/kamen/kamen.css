@@ -172,3 +172,4 @@
 @media (orientation: landscape) and (max-height: 500px) { .kartoteka h1 { font-size: 27px; } .kartoteka { font-size: 15px; } .podatki-f { grid-template-columns: 84px 1fr; } .gibanje { width: 84px; height: 84px; } .podatki-f dl { font-size: 14px; gap: 2px 9px; } .vrsta-f .medal { zoom: .8; } .kartoteka .gumb { min-height: 42px; } }
 @media (orientation: portrait) and (max-height: 740px) { .kartoteka { gap: 6px; padding-top: 22px; } .kartoteka h1 { font-size: 30px; } .podatki-f { grid-template-columns: 82px 1fr; } .gibanje { width: 82px; height: 82px; } .podatki-f dl { font-size: 14.5px; gap: 2px 10px; } .vrsta-f .medal { zoom: .85; } .kartoteka .gumb { min-height: 44px; } .kartoteka > p { font-size: 15.5px; } }
 .glasnost { --glas: 0; display: block; height: 7px; border-radius: 4px; background: linear-gradient(90deg, #63c98a, #ffc55c) 0 0 / calc(var(--glas) * 100%) 100% no-repeat, rgba(255, 240, 210, .12); }
+.ucenje > .ovira { font-size: 23px; color: #ff9d7c; }
