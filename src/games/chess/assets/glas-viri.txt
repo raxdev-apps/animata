@@ -6,4 +6,10 @@ Prepoznavalnik govora (uho/posluh.bin) je lastna mreža, naučena samo na račun
 LibriTTS-R (CC BY 4.0), VCTK (CC BY 4.0), ARTUR (CC BY 4.0), Sharvard (CC BY 3.0), LJ Speech (javna last), češki, slovaški, poljski in romunski glasovi NabuCasa/OHF in MC Speech (CC0), italijanski glas Paola (https://huggingface.co/datasets/paolapersico1/Voice-Dataset-Italian).
 
 checkmate.mp3: program Piper, model en_GB-vctk-medium (govorec p294), zbirka VCTK, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, https://datashare.ed.ac.uk/handle/10283/3443. Glas je znižan in postavljen v odmev dvorane.
-Glasba, koraki, drsenje kamna, udarci in konjsko rezgetanje so lastna sinteza, brez tujih posnetkov.
+Zvoki bitke in glasba (kamen-zvoki.mp3, odkleni.mp3, hook.mp3, vojna.mp3, boj.mp3): lastna skladba in lastna zvočna montaža iz pravih posnetkov. Vsi posnetki so v javni lasti (CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/), navedba ni obvezna:
+Orkester in bobni: VSCO 2 Community Edition in Versilian Community Sample Library, Versilian Studios, https://github.com/sgossner/VSCO-2-CE, https://github.com/sgossner/VCSL
+Kamen, udarci, poki: rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx, https://opengameart.org/content/100-cc0-sfx, https://opengameart.org/content/100-cc0-sfx-2, https://opengameart.org/content/80-cc0-rpg-sfx, https://opengameart.org/content/25-cc0-bang-firework-sfx
+Meči in množica: StarNinjas, https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes, https://opengameart.org/content/crowd-shoutingspeaking-ambience
+Koraki po kamnu: Fantozzi, objavil qubodup, https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+Kamnita vrata: bonebrah, https://opengameart.org/content/stone-door; brušenje kamna: laleksic, https://opengameart.org/content/various-sound-effects; ogenj: AntumDeluge, https://opengameart.org/content/fire-crackling
+Udarci, zapah, kovina, eksplozija: Kenney (Impact Sounds, RPG Audio, Sci-Fi Sounds), https://kenney.nl

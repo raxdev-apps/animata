@@ -484,6 +484,7 @@ export class ChessScene3D {
       this.shake = 0.12;
       if (this.finale) Snd.kingFalls();
       else Snd.chessSmash();
+      Snd.weapon(kind);
       return;
     }
     const v = victim as Figure;
@@ -524,6 +525,7 @@ export class ChessScene3D {
       this.slow = 1.3;
       Snd.kingFalls();
     } else Snd.chessSmash();
+    Snd.weapon(kind);
     Snd.rubble();
   }
 

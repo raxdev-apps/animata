@@ -396,7 +396,10 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     const reward = x.practice || !real ? none : ai ? Progress.recordResult('chess', outcome, { rival: rv.id }) : Progress.recordLocal();
     const rated = ai && real && !x.practice && !x.helped && !k.magic;
     const elo = rated ? Progress.rateChess(RATING[k.lvl], outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0) : null;
-    if (winner && !hold) Snd.gong();
+    if (winner && !hold) {
+      if (ai && outcome === 'loss') Snd.defeat();
+      else Snd.gong();
+    }
     buzz(outcome === 'win' ? [30, 50, 30, 50, 90] : 60);
     store();
     const my = token.current;
@@ -404,8 +407,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     void (hold ?? new Promise<void>((ok) => window.setTimeout(ok, 1500))).then(() => {
       if (my !== token.current) return;
       if (ai && outcome === 'win') {
-        Snd.fanfare();
-        Snd.cheer(true);
+        Snd.victory();
       }
       const mine = Math.ceil(x.hist.length / 2);
       const stats: EndInfo['stats'] = [[L('potez', 'moves'), mine]];
@@ -759,7 +761,8 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   // ob igri na glas mikrofon ne sme slišati glasbe, figure pa so glasnejše
   useEffect(() => {
     const listening = cfg.voice && canListen();
-    Glasba.level(listening ? 0 : 0.3, listening ? 0.15 : 0.8);
+    Glasba.scene('boj');
+    Glasba.level(listening ? 0 : 0.5, listening ? 0.15 : 0.8);
     Snd.boost = cfg.voice && canListen() ? 1.5 : 1;
     return () => {
       Snd.boost = 1;

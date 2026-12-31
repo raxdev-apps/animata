@@ -117,6 +117,7 @@ export default function App() {
   };
   const back = useCallback(() => {
     setPlaying(null);
+    Glasba.scene('vojna');
     Glasba.level(0.55);
     setPage(null);
     setSnd(Snd.isEnabled());

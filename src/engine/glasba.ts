@@ -1,24 +1,17 @@
 import { bytes } from './bytes';
 import { Snd } from './sound';
-import konjIdx from '../ui/vstop/konj.json';
-import konj from '../ui/vstop/konj.mp3?url';
-import ua from '../ui/vstop/uvod-a.mp3?url';
-import ub from '../ui/vstop/uvod-b.mp3?url';
-import uc from '../ui/vstop/uvod-c.mp3?url';
 import hk from '../ui/vstop/hook.mp3?url';
-import za from '../ui/vstop/zanka-a.mp3?url';
-import zb from '../ui/vstop/zanka-b.mp3?url';
-import zc from '../ui/vstop/zanka-c.mp3?url';
+import vojna from '../ui/vstop/vojna.mp3?url';
+import boj from '../ui/vstop/boj.mp3?url';
 
-/** Trije vstopi. wake: kdaj se figura zbudi, to: kdaj uvod preide v zanko. */
-export type Theme = 'a' | 'b' | 'c';
-export const THEME: Record<Theme, { wake: number; to: number; intro: string; loop: string }> = {
-  a: { wake: 2.6, to: 9, intro: ua, loop: za },
-  b: { wake: 3.4, to: 9.6, intro: ub, loop: zb },
-  c: { wake: 2, to: 11.6, intro: uc, loop: zc },
-};
+/** Vojna: tema začetka in menijev. Boj: tiha napetost med partijo. Oboje je v istem tempu in tonu. */
+export type Scene = 'vojna' | 'boj';
+const PESEM: Record<Scene, string> = { vojna, boj };
 const KEY = 'raka-glasba';
-const LOOP = 24; // sekund; datoteka ima na obeh koncih po 0,2 s viška za gladek šiv
+const LOOP = 38.4; // sekund; datoteka ima na obeh koncih po 0,2 s viška za gladek šiv
+/** v hook.mp3 vojska pripravi prostor za zanko; takt je dolg 2,4 s */
+const VSTOP = 5.9;
+const TAKT = 2.4;
 const got = new Map<string, Promise<AudioBuffer | null>>();
 const buffer = (url: string): Promise<AudioBuffer | null> => {
   const old = got.get(url);
@@ -36,7 +29,8 @@ class Player {
   private run = 0;
   private vol = 1;
   private smooth = 0;
-  private theme: Theme | null = null;
+  private kind: Scene = 'vojna';
+  private plays: Scene | null = null;
   public on = ((): boolean => {
     try {
       return localStorage.getItem(KEY) !== 'off';
@@ -84,42 +78,55 @@ class Player {
     }
     this.live = [];
   }
-  public preload(k: Theme): void {
-    // udarec ob dotiku mora biti takoj, zato je pripravljen vnaprej; uvod počaka na prvi dotik, prenos pa ne
+  public preload(): void {
+    // udarec ob dotiku mora biti takoj, zato je pripravljen vnaprej; tema počaka na prvi dotik, prenos pa ne
     void bytes(hk).then((b) => new OfflineAudioContext(1, 1, 44100).decodeAudioData(b)).then((b) => { this.punch = b; }, () => undefined);
-    void fetch(THEME[k].intro).catch(() => undefined);
+    // tema je potrebna šele šest sekund po dotiku, zato ne tekmuje s prvo sliko
+    window.setTimeout(() => void fetch(vojna).catch(() => undefined), 3000);
   }
   private punch: AudioBuffer | null = null;
-  /** Pok kamna v istem trenutku kot dotik, po njem eksplozija in napis. */
+  /** Pok kamna v istem trenutku kot dotik, po njem eksplozija, napis in vojska, ki prestopi v temo. */
   public strike(): void {
-    if (this.punch) Snd.clip(this.punch, 0, 5.2, 0, 1);
-  }
-  /** Uvod in za njim zanka. Uvod preskoči mirni začetek: figura se zbudi lead sekund po dotiku ob času tap. */
-  public async enter(k: Theme, tap: number, lead: number): Promise<void> {
     const me = ++this.run;
-    this.theme = k;
     this.level(1);
     const o = this.out();
     if (!o) return;
     this.cut(0.2);
-    // slika ne čaka na zvok več kot pol sekunde
-    const intro = await Promise.race([buffer(THEME[k].intro), new Promise<null>((ok) => setTimeout(() => ok(null), 600))]);
-    if (me !== this.run) return;
-    const at = o.ctx.currentTime + 0.04;
-    const from = Math.max(0, THEME[k].wake - lead + (performance.now() - tap) / 1000 + 0.04);
-    if (intro) this.start(intro, at, 0.25, false, from);
-    void buffer(THEME[k].loop).then((b) => b && me === this.run && this.start(b, Math.max(o.ctx.currentTime + 0.05, intro ? at + THEME[k].to - from : 0), 2.6, true));
+    const t = o.ctx.currentTime + 0.02;
+    if (this.punch) {
+      const s = o.ctx.createBufferSource();
+      s.buffer = this.punch;
+      const g = o.ctx.createGain();
+      g.gain.value = 1.5;
+      s.connect(g);
+      g.connect(this.ear!);
+      s.start(t);
+    }
+    this.plays = 'vojna';
+    void buffer(vojna).then((b) => {
+      if (!b || me !== this.run) return;
+      let at = t + (this.punch ? VSTOP : 0.1);
+      while (at < o.ctx.currentTime + 0.05) at += TAKT;
+      this.start(b, at, this.punch ? 0.12 : 1.5, true);
+    });
   }
-  /** Samo zanka, brez uvoda; če že igra, teče naprej. */
-  public async loop(k: Theme): Promise<void> {
-    if (this.theme === k && this.live.length) return;
+  /** Zanka brez uvoda; če že igra, teče naprej. */
+  public async loop(): Promise<void> {
+    if (this.plays === this.kind && this.live.length) return;
     const me = ++this.run;
-    this.theme = k;
-    const b = await buffer(THEME[k].loop);
+    const k = this.kind;
+    this.plays = k;
+    const b = await buffer(PESEM[k]);
     const o = this.out();
     if (!b || !o || me !== this.run) return;
     this.cut(1.6);
     this.start(b, o.ctx.currentTime + 0.05, 2.2, true);
+  }
+  /** menija in partija imata vsak svojo glasbo; preden se prvič oglasi, si samo zapomni */
+  public scene(k: Scene): void {
+    if (this.kind === k) return;
+    this.kind = k;
+    if (this.plays) void this.loop();
   }
   private quiet = 1;
   /** ko igra posluša v menijih, je glasba le še v ozadju */
@@ -156,11 +163,6 @@ class Player {
 }
 export const Glasba = new Player();
 
-/** Oglašanje figure na začetnem zaslonu. */
-export type Cry = keyof typeof konjIdx;
-export const cryReady = (): void => void buffer(konj);
-export async function cry(k: Cry, vol = 1.3): Promise<void> {
-  const b = await buffer(konj);
-  const a = (konjIdx as Record<string, number[]>)[k];
-  if (b && Snd.isEnabled()) Snd.clip(b, a[0], a[1], 0, vol, 0.97 + Math.random() * 0.06);
-}
+/** Dotik kamnite figure na začetnem zaslonu. */
+export type Cry = 'vstane' | 'praska' | 'pristanek' | 'zerjavica';
+export const cry = (k: Cry, vol = 1.3): void => void Snd.play(k, vol, 0.05);

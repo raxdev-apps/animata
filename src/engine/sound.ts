@@ -49,12 +49,27 @@ class SoundEngine {
         return;
       }
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -14;
-      comp.ratio.value = 4;
+      comp.threshold.value = -11;
+      comp.knee.value = 8;
+      comp.ratio.value = 9;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.16;
+      // zadnja zapora: velik udarec se zaobli, namesto da bi na zvočniku zahreščal
+      const zapora = this.ctx.createWaveShaper();
+      const pol = this.ctx.createGain();
+      pol.gain.value = 0.4;
+      zapora.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+        const x = (i / 2048 - 1) * 2.1;
+        const m = Math.abs(x);
+        return Math.sign(x) * (m < 0.6 ? m : 0.6 + 0.36 * Math.tanh((m - 0.6) / 0.36));
+      });
+      zapora.oversample = '2x';
       this.master = this.ctx.createGain();
       this.master.gain.value = this.enabled ? 0.85 : 0.0001;
       this.master.connect(comp);
-      comp.connect(this.ctx.destination);
+      comp.connect(pol);
+      pol.connect(zapora);
+      zapora.connect(this.ctx.destination);
 
       const len = Math.floor(this.ctx.sampleRate * 1.5);
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -122,6 +137,10 @@ class SoundEngine {
     if (this.ok()) this.clip(this.bank.buf, a[0], a[1], 0, vol * this.boost, 1 - wild + Math.random() * wild * 2);
     return true;
   }
+  /** posnetek po imenu, če je banka že tu */
+  public play(k: string, vol = 1, wild = 0.04): boolean {
+    return this.shot(k, vol, wild);
+  }
   private pick = 0;
   private any(k: string, n: number): string {
     this.pick = (this.pick + 1 + Math.floor(Math.random() * (n - 1))) % n; // nikoli dvakrat isti posnetek
@@ -188,12 +207,14 @@ class SoundEngine {
 
   // Warm woodblock / marimba UI feedback
   public click(): void {
+    if (this.shot(this.any('tap', 2), 1.3)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.voice(740, t, 0.06, { type: 'triangle', to: 920, vol: 0.07, a: 0.002 });
   }
 
   public select(): void {
+    if (this.shot('izbor', 1.3)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.voice(587.3, t, 0.18, { type: 'triangle', vol: 0.08, a: 0.004 });
@@ -201,6 +222,7 @@ class SoundEngine {
   }
 
   public warmChord(): void {
+    if (this.shot('rogovi', 1.3, 0)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     [392, 493.88, 587.33, 783.99].forEach((f, i) => {
@@ -209,6 +231,7 @@ class SoundEngine {
   }
 
   public xpToast(): void {
+    if (this.shot('nagrada', 1.2, 0)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
@@ -218,7 +241,7 @@ class SoundEngine {
 
   // Chess foley
   public chessSlide(): void {
-    if (this.shot('drsi', 1.15)) return;
+    if (this.shot('drsi', 1.5)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.noise(t, 0.36, { type: 'lowpass', f0: 320, vol: 0.16, a: 0.05 });
@@ -226,7 +249,7 @@ class SoundEngine {
   }
 
   public chessPlace(): void {
-    if (this.shot(this.any('s', 3), 1.2)) return;
+    if (this.shot(this.any('s', 5), 1.5)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.voice(130, t, 0.16, { to: 58, vol: 0.32, a: 0.002 });
@@ -234,7 +257,7 @@ class SoundEngine {
   }
 
   public chessSmash(): void {
-    if (this.shot(`razbij${Math.random() < 0.5 ? 0 : 1}`, 1.7)) return;
+    if (this.shot(this.any('razbij', 4), 1.7)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.noise(t, 0.24, { type: 'highpass', f0: 1500, vol: 0.42, a: 0.001 });
@@ -252,7 +275,7 @@ class SoundEngine {
 
   /** korak kamnite figure; w pove, kako težka je */
   public stoneStep(w: number): void {
-    if (this.shot(w < 0.8 ? this.any('k', 3) : w < 1.25 ? this.any('s', 3) : w > 1.5 && w < 1.8 ? this.any('t', 3) : 'pristanek', 1 + Math.min(1, w) * 0.5)) return;
+    if (this.shot(w < 0.8 ? this.any('k', 5) : w < 1.25 ? this.any('s', 5) : w > 1.5 && w < 1.8 ? this.any('t', 4) : 'pristanek', 1.3 + Math.min(1, w) * 0.4)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     const v = Math.min(1, 0.4 + w * 0.4);
@@ -263,10 +286,24 @@ class SoundEngine {
 
   /** zamah težkega orožja */
   public swing(w: number): void {
-    if (this.shot('zamah', 1.1)) return;
+    if (this.shot(this.any('zamah', 3), 1.4 * w, 0.08)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.noise(t, 0.2, { type: 'bandpass', f0: 420 / w, f1: 1500 / w, q: 1.1, vol: 0.2, a: 0.06 });
+  }
+
+  /** orožje zadene kamen: kmetov meč, damina sulica, kraljev veliki meč, palica, kopita ali pesti velikana */
+  public weapon(kind: string): void {
+    this.shot(`o${kind}`, 1.3);
+  }
+  /** vojska slavi zmago */
+  public victory(): void {
+    if (this.shot('zmaga', 1.6, 0)) return;
+    this.fanfare();
+    this.cheer(true);
+  }
+  public defeat(): void {
+    if (!this.shot('poraz', 1.4, 0)) this.gong();
   }
 
   /** kralj se razleti: najmočnejši udarec v igri */
@@ -276,6 +313,7 @@ class SoundEngine {
 
   /** kamenje se skotali po tleh */
   public rubble(): void {
+    if (this.shot(this.any('drobir', 3), 1.3, 0.1)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     for (let i = 0; i < 14; i++) {
@@ -286,12 +324,15 @@ class SoundEngine {
   }
 
   public chessCheck(): void {
+    // ob igri na glas rog ne sme preglasiti igralčevega ukaza
+    if (this.shot('sah', this.boost > 1 ? 0.45 : 1.2, 0)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     [523.25, 622.25, 830.6].forEach((f, i) => this.voice(f, t + i * 0.075, 0.6, { type: 'triangle', vol: 0.08 }));
   }
 
   public gong(): void {
+    if (this.shot('gong', 1.4, 0)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     [73.4, 146.8, 220, 293.6, 440].forEach((f, i) => {
@@ -301,6 +342,7 @@ class SoundEngine {
 
   // Darts foley
   public whoosh(): void {
+    if (this.shot(this.any('zamah', 3), 1.5, 0.1)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.noise(t, 0.32, { type: 'bandpass', q: 1.5, f0: 360, f1: 2400, fd: 0.18, f2: 700, vol: 0.28, a: 0.09 });
@@ -344,6 +386,7 @@ class SoundEngine {
   }
 
   public focusIn(): void {
+    if (this.shot('napni', 1.3, 0)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.voice(520, t, 0.65, { to: 115, glide: 0.55, vol: 0.16, a: 0.01 });
@@ -357,6 +400,7 @@ class SoundEngine {
   }
 
   public heartbeat(): void {
+    if (this.shot('srce', 1.6, 0)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.voice(66, t, 0.18, { to: 44, vol: 0.42, a: 0.004 });
@@ -371,6 +415,7 @@ class SoundEngine {
   }
 
   public fanfare(): void {
+    if (this.shot('slava', 1.3, 0)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime + 0.04;
     [
@@ -430,6 +475,7 @@ class SoundEngine {
   }
 
   public foul(): void {
+    if (this.shot('ne', 1.3, 0)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.voice(210, t, 0.38, { type: 'sawtooth', to: 112, vol: 0.11, lp: 900 });
