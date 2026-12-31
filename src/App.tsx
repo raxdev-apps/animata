@@ -7,8 +7,9 @@ import { initRxCloudBridge } from './engine/rxCloud';
 import { Snd } from './engine/sound';
 import { Glasba } from './engine/glasba';
 import { NAME } from './engine/ime';
-import { IkonaIgre } from './ui/vstop/Ikona';
-import napis from './ui/vstop/napis.svg?raw';
+import ikona from './ui/vstop/ikona.webp';
+import napis from './ui/vstop/napis-mali.webp';
+import napisCel from './ui/vstop/napis.webp';
 import { MikPovsod } from './games/chess/glas/MikPovsod';
 import { Povsod, useUkazi } from './games/chess/glas/povsod';
 import { Vstop } from './ui/vstop/Vstop';
@@ -140,8 +141,13 @@ export default function App() {
       <main className="domov kamen" style={{ ...back1, ...(playing ? { display: 'none' } : {}) }} inert={!!page || gate}>
         <div>
           <div className="vrh">
-            <IkonaIgre lang={lang} />
-            <button type="button" className="znak-napis" aria-label={L(`${NAME}, začetni zaslon`, `${NAME}, start screen`)} onClick={() => { tap(); setGate(true); }} dangerouslySetInnerHTML={{ __html: napis }} />
+            <button type="button" className="znak-napis" aria-label={L(`${NAME}, začetni zaslon`, `${NAME}, start screen`)} onClick={() => { tap(); setGate(true); }}>
+              <img className="ikona-igre" src={ikona} alt="" width={168} height={168} />
+              <picture>
+                <source media="(min-width: 900px)" srcSet={napisCel} />
+                <img className="napis" src={napis} alt="" width={640} height={189} />
+              </picture>
+            </button>
             {shopOn && <Ikona label={L('Trgovina in menjalnica', 'Shop and exchange')} onClick={openRxShop}><Gem size={23} /></Ikona>}
             <Ikona label={L('Nastavitve', 'Settings')} onClick={() => setSettings(true)}><Settings size={23} /></Ikona>
             <div data-rx-slot="" />

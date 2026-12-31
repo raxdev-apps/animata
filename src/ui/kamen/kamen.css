@@ -190,11 +190,11 @@
 
 /* začetni zaslon */
 .vstop { position: absolute; inset: 0; z-index: 30; background: #050b0d; animation: none; } .vstop > canvas { position: absolute; inset: 0; width: 100%; height: 100%; } .vstop .dotik { position: absolute; inset: 0; width: 100%; height: 100%; }
-.vstop h1 { position: absolute; left: 50%; top: calc(max(5.5dvh, 60px) + var(--st)); transform: translateX(-50%); width: min(86vw, 560px); margin: 0; text-align: center; pointer-events: none; opacity: 0; } .vstop.zbujen h1 { opacity: 1; transition: opacity 1.4s; } .vstop h1 svg { display: block; width: 100%; filter: drop-shadow(0 3px 10px rgba(0, 0, 0, .66)); } .vstop h1 small { display: block; margin-top: 8px; font: 700 clamp(18px, 5vw, 25px)/1.2 'Alegreya Sans', sans-serif; color: #f6ead0; text-shadow: 0 2px 8px #000; }
+.vstop h1 { position: absolute; left: 50%; top: calc(max(5.5dvh, 60px) + var(--st)); transform: translateX(-50%); width: min(86vw, 560px); margin: 0; text-align: center; pointer-events: none; opacity: 0; } .vstop.zbujen h1 { opacity: 1; transition: opacity 1.4s; } .vstop h1 small { display: block; margin-top: 8px; font: 700 clamp(18px, 5vw, 25px)/1.2 'Alegreya Sans', sans-serif; color: #f6ead0; text-shadow: 0 2px 8px #000; }
 .vstop .vabi { position: absolute; left: 0; right: 0; bottom: calc(104px + var(--sb)); text-align: center; font-size: 22px; pointer-events: none; text-shadow: 0 2px 10px #000, 0 0 3px #000; }
 .vstop .spodaj { position: absolute; left: 0; right: 0; bottom: calc(14px + var(--sb)); display: flex; justify-content: center; align-items: center; gap: 10px; padding: 0 12px; pointer-events: none; } .vstop .spodaj button { pointer-events: auto; } .vstop .spodaj { padding-right: 82px; } .vstop .spodaj .gumb { width: min(100%, 330px); animation: okno .5s 1.1s both; } .vstop .utisaj { position: absolute; right: 12px; top: calc(12px + var(--st)); width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: #f6ead0; background: rgba(10, 8, 6, .62); box-shadow: inset 0 0 0 1px rgba(255, 240, 210, .2); }
 @media (orientation: landscape) and (min-width: 700px) { .vstop h1 { left: 6vw; top: 22dvh; transform: none; width: min(40vw, 620px); text-align: left; } .vstop .vabi { left: 6vw; right: auto; bottom: auto; top: 50dvh; font-size: 26px; } .vstop .spodaj { right: auto; left: calc(6vw - 12px); bottom: max(9dvh, 16px); } .vstop .spodaj .gumb { width: 300px; } }
-.znak-napis { margin-right: auto; padding: 6px 4px; } .znak-napis svg { display: block; width: clamp(128px, 40vw, 178px); filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .9)); }
+.znak-napis { margin-right: auto; padding: 6px 4px; } 
 
 /* šah mat */
 .kamen .shout.mat { font-size: clamp(50px, 16vw, 112px); color: #ffd57e; top: 24%; animation: mat .7s cubic-bezier(.2, 1.3, .4, 1); } @keyframes mat { from { transform: scale(2.1); opacity: 0; filter: blur(6px); } }
@@ -222,10 +222,10 @@
 @media (orientation: portrait) and (min-height: 741px) and (max-width: 699px) { .pult:not(.brez), .pult.govor:not(.brez) { --mini: min(27dvh, 53vw); } }
 @media (orientation: portrait) and (min-width: 700px) { .pult:not(.brez) .dejanja .gumb > span { font-size: 16px; } }
 @media (orientation: landscape) and (max-height: 500px) { .studio .vrsta-f { padding-right: 54px; } .studio .vrsta-f .medal { zoom: .68; } }
-/* ikona igre: klik zamenja temen in zlat rob */
-.ikona-igre { position: relative; flex: none; width: 48px; height: 48px; padding: 0; border: 0; background: none; cursor: pointer; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .75)); transition: transform .18s; -webkit-tap-highlight-color: transparent; } .ikona-igre:active { transform: scale(.93); } .ikona-igre:focus-visible { outline: 3px solid #ffd57e; outline-offset: 3px; border-radius: 13px; }
-.ikona-igre img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity .3s; } .ikona-igre.temna img + img, .ikona-igre.zlata img:first-child { opacity: 0; }
-.ikona-igre.zgoraj-levo { position: absolute; z-index: 3; left: 12px; top: calc(12px + var(--st)); }
-.vrh .ikona-igre + .znak-napis { margin-left: -3px; min-width: 0; } .vrh .ikona-igre + .znak-napis svg { width: clamp(96px, 32vw, 178px); }
-@media (min-width: 900px) { .ikona-igre { width: 60px; height: 60px; } .vrh .ikona-igre + .znak-napis svg { width: 214px; } }
-@media (max-width: 379px) { .vrh { gap: 6px; } .vrh .ikona-igre { width: 42px; height: 42px; } }
+/* ikona in napis igre levo zgoraj */
+.ikona-igre { flex: none; display: block; width: 48px; height: 48px; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .75)); } .ikona-igre.zgoraj-levo { position: absolute; z-index: 3; left: 12px; top: calc(12px + var(--st)); pointer-events: none; }
+.vrh .znak-napis { display: flex; align-items: center; gap: 9px; padding: 0; min-width: 0; } .znak-napis .napis { display: block; width: clamp(112px, 34vw, 190px); height: auto; filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .9)); } .vstop h1 img { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 10px rgba(0, 0, 0, .66)); }
+@media (min-width: 900px) { .ikona-igre { width: 72px; height: 72px; } .znak-napis .napis { width: 250px; } }
+@media (max-width: 379px) { .vrh { gap: 6px; } .vrh .ikona-igre { width: 42px; height: 42px; } .vrh .znak-napis { gap: 6px; } .znak-napis .napis { width: 104px; } }
+.vstop h1 { text-align: center !important; }
+@media (orientation: portrait) and (max-height: 740px) { .vstop h1 { top: calc(12px + var(--st)); width: min(calc(100vw - 142px), 300px); } .vstop h1 small { display: none; } }
