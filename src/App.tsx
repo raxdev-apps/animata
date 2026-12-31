@@ -7,6 +7,7 @@ import { initRxCloudBridge } from './engine/rxCloud';
 import { Snd } from './engine/sound';
 import { Glasba } from './engine/glasba';
 import { NAME } from './engine/ime';
+import { JEZIKI, prviJezik, shraniJezik } from './engine/jezik';
 import ikona from './ui/vstop/ikona.webp';
 import napis from './ui/vstop/napis-mali.webp';
 import napisCel from './ui/vstop/napis.webp';
@@ -38,15 +39,7 @@ const MODES: { id: Mode; face: Portrait; sl: string; en: string }[] = [
 ];
 
 export default function App() {
-  const [lang, setLang] = useState<Lang>(() => {
-    try {
-      const saved = localStorage.getItem('rakagame-lang');
-      if (saved === 'en' || saved === 'sl') return saved;
-    } catch {
-      /* privzeto slovensko */
-    }
-    return 'sl';
-  });
+  const [lang, setLang] = useState<Lang>(prviJezik);
   const sl = lang === 'sl';
   const L = (a: string, b: string) => (sl ? a : b);
   /** začetni zaslon: spi, budna ali že v igri */
@@ -117,11 +110,7 @@ export default function App() {
 
   const chooseLang = (l: Lang) => {
     setLang(l);
-    try {
-      localStorage.setItem('rakagame-lang', l);
-    } catch {
-      /* velja do osvežitve */
-    }
+    shraniJezik(l);
   };
 
   const rank = COPY[lang].ranks[Progress.getRankIndex(profile.xp)];
@@ -183,7 +172,7 @@ export default function App() {
         </div>
       )}
 
-      {gate && !playing && <Vstop lang={lang} awake={woke} onAwake={() => setWoke(true)} onPlay={() => { Snd.select(); Glasba.level(0.55); setGate(false); Povsod.unlock(); }} />}
+      {gate && !playing && <Vstop lang={lang} onLang={chooseLang} awake={woke} onAwake={() => setWoke(true)} onPlay={() => { Snd.select(); Glasba.level(0.55); setGate(false); Povsod.unlock(); }} />}
 
       {meet && <Suspense fallback={null}><Studio lang={lang} onClose={() => setMeet(false)} /></Suspense>}
 
@@ -194,7 +183,7 @@ export default function App() {
               <h2>{L('Nastavitve', 'Settings')}</h2>
               <Ikona label={L('Zapri', 'Close')} onClick={() => setSettings(false)}><X size={24} /></Ikona>
             </div>
-            <Izbira label="Jezik / Language" value={lang} options={[['sl', 'Slovensko'], ['en', 'English']]} onChange={chooseLang} />
+            <Izbira label="Jezik / Language" value={lang} options={JEZIKI.map((j) => [j.id, j.ime])} onChange={chooseLang} />
             <Stikalo title={L('Zvok in tresenje', 'Sound and vibration')} on={snd} onChange={(v) => { Snd.setEnabled(v); setSnd(v); }} />
             <Stikalo title={L('Glasba v jami', 'Cave music')} on={music} onChange={(v) => { Glasba.setOn(v); setMusic(v); }} />
             <div className="stevila">

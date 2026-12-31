@@ -7,6 +7,7 @@ import { Snd } from '../../engine/sound';
 import { Povsod, useUkazi } from '../../games/chess/glas/povsod';
 import { Gumb } from '../kamen/Kamen';
 import { buzz } from '../ui';
+import { JEZIKI } from '../../engine/jezik';
 import ikona from './ikona.webp';
 import napis from './napis.webp';
 import o0 from './ozadje0.webp';
@@ -44,7 +45,7 @@ interface Speck { x: number; y: number; v: number; r: number; s: number; a: numb
 type Move = { k: Cry; at: number; landed: boolean };
 
 /** Začetni zaslon: v jami spi kamnit skakač. Prvi dotik ga zbudi, vsak naslednji ga razigra. */
-export const Vstop: React.FC<{ lang: Lang; awake: boolean; onAwake: () => void; onPlay: () => void }> = ({ lang, awake, onAwake, onPlay }) => {
+export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boolean; onAwake: () => void; onPlay: () => void }> = ({ lang, onLang, awake, onAwake, onPlay }) => {
   const L = (a: string, b: string) => (lang === 'sl' ? a : b);
   const [theme] = useState<Theme>(pick);
   const [up, setUp] = useState(awake);
@@ -310,6 +311,14 @@ export const Vstop: React.FC<{ lang: Lang; awake: boolean; onAwake: () => void; 
       </h1>
       {!up && <p className="vabi">{L('Dotakni se kamna', 'Touch the stone')}</p>}
       <img className="ikona-igre zgoraj-levo" src={ikona} alt="" width={168} height={168} />
+      <div className="jezik" role="group" aria-label="Jezik / Language">
+        {JEZIKI.map((j) => (
+          <button key={j.id} type="button" lang={j.id} aria-label={j.ime} aria-pressed={j.id === lang} onClick={() => { if (j.id !== lang) { Snd.select(); onLang(j.id); } }}>
+            <span>{j.ime}</span>
+            <span>{j.kratko}</span>
+          </button>
+        ))}
+      </div>
       <button type="button" className="utisaj" aria-label={snd ? L('Izklopi zvok', 'Turn sound off') : L('Vklopi zvok', 'Turn sound on')} onClick={() => { Snd.setEnabled(!snd); setSnd(!snd); }}>{snd ? <Volume2 size={24} /> : <VolumeX size={24} />}</button>
       <div className="spodaj">
         {up && <Gumb pri icon={<Swords size={27} />} onClick={onPlay}>{L('Igraj', 'Play')}</Gumb>}
