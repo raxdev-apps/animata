@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, LogIn, UserPlus, X } from 'lucide-react';
+import { ArrowLeftRight, Clapperboard, UserPlus, X } from 'lucide-react';
 import { Zn } from '../../components/Zn';
 import type { Lang } from '../../engine/i18n';
-import { CENA, doPolnoci, Kljuci, kljucev, NA_DAN, PAKET } from '../../engine/kljuci';
+import { diamantov, doPolnoci, Kljuci, kljucev, NA_DAN, Paket, PAKETI } from '../../engine/kljuci';
 import { Progress } from '../../engine/progression';
 import { openRxPortal, triggerRxSignIn } from '../../engine/rxCloud';
 import { openRxShop, rxReady } from '../../engine/rxShop';
 import { Gumb, Ikona, Naslov, Okno } from '../../ui/kamen/Kamen';
 import { useUkazi } from './glas/povsod';
+import { Oglas } from './Oglas';
 import kljuc from './assets/kljuc.webp';
 import kljucP from './assets/kljuc-p.webp';
 import zaprta from './assets/kljucavnica.webp';
@@ -36,13 +37,14 @@ export const KljuciVrsta: React.FC<{ sl: boolean }> = ({ sl }) => {
   );
 };
 
-/** Zaklenjena vrata čarovniškega šaha: kdaj pridejo novi ključi in kako do dodatnih. */
-export const KljuciOkno: React.FC<{ lang: Lang; onGo: () => void; onClose: () => void }> = ({ lang, onGo, onClose }) => {
+/** Zaklenjena vrata: kdaj pridejo novi ključi in kako do dodatnih. Z info ga igralec odpre sam z začetne strani. */
+export const KljuciOkno: React.FC<{ lang: Lang; info?: boolean; onGo: () => void; onClose: () => void }> = ({ lang, info = false, onGo, onClose }) => {
   const sl = lang === 'sl';
   const L = (a: string, b: string) => (sl ? a : b);
   const [, draw] = useState(0);
   const again = () => draw((n) => n + 1);
   const [wait, setWait] = useState(false);
+  const [ad, setAd] = useState(false);
   const [msg, setMsg] = useState('');
   const alive = useRef(true);
   useEffect(() => {
@@ -56,62 +58,58 @@ export const KljuciOkno: React.FC<{ lang: Lang; onGo: () => void; onClose: () =>
     };
   }, []);
   const { demo, diamanti: imam } = Kljuci;
-  const state = Kljuci.vsi > 0 ? 'has' : !Kljuci.trgovina ? 'offline' : !Kljuci.prijavljen ? 'sign' : imam !== null && imam < CENA ? 'few' : 'pay';
-  const buy = async () => {
-    if (wait || state !== 'pay') return;
+  const has = Kljuci.vsi > 0;
+  const buy = async (p: Paket) => {
+    if (wait) return;
+    if (!Kljuci.trgovina) return setMsg(L('Za nakup rabiš povezavo z internetom.', 'You need an internet connection to buy.'));
+    if (!Kljuci.prijavljen) return triggerRxSignIn();
+    if (imam !== null && imam < PAKETI[p]) return setMsg(L(`Imaš ${diamantov(imam, true)}. Povabi prijatelja ali zamenjaj RX.`, `You have ${diamantov(imam, false)}. Invite a friend or exchange RX.`));
     setWait(true);
     setMsg('');
-    const r = await Kljuci.kupi();
+    const r = await Kljuci.kupi(p);
     if (!alive.current) return; // ključi so vpisani, počakajo na naslednjič
     setWait(false);
     if (r === 'busy') setMsg(L('Denarnica se še usklajuje. Poskusi čez trenutek.', 'The wallet is still syncing. Try again in a moment.'));
     else if (r === 'error') setMsg(L('Plačilo ni potrjeno. Poskusi znova, dvakrat ne plačaš nikoli.', 'The payment isn’t confirmed. Try again, you never pay twice.'));
     else if (r === 'unknown' || r === 'limit') setMsg(L('Ni uspelo. Nič ti nismo odšteli.', 'It didn’t work. Nothing was taken.'));
+    else if (r === 'insufficient') setMsg(L('Premalo diamantov. Povabi prijatelja ali zamenjaj RX.', 'Not enough diamonds. Invite a friend or exchange RX.'));
     again();
   };
   const invite = () => {
     if (demo !== null) Kljuci.demoPrijatelj();
     else if (openRxPortal()) onClose();
   };
-  useUkazi(true, [...(state === 'has' ? (['play'] as const) : []), 'close', 'home'], (c) => (c === 'play' ? onGo() : onClose()));
+  useUkazi(!ad, [...(has && !info ? (['play'] as const) : []), 'close', 'home'], (c) => (c === 'play' ? onGo() : onClose()));
+  const title = info ? L('Ključi', 'Keys') : has ? L('Ključ je tvoj', 'Key in hand') : L('Zaklenjeno', 'Locked');
+  if (ad) return <Oglas lang={lang} onDone={(ok) => { setAd(false); if (ok) Kljuci.dodaj(1); }} />;
   return (
-    <Okno label={L('Ključi za čarovniški šah', 'Wizard chess keys')} onClose={onClose} className="zaklep" top={<Naslov key={state === 'has' ? 'o' : 'z'}>{state === 'has' ? L('Ključ je tvoj', 'Key in hand') : L('Zaklenjeno', 'Locked')}</Naslov>}>
+    <Okno label={L('Ključi', 'Keys')} onClose={onClose} className="zaklep" top={<Naslov key={title}>{title}</Naslov>}>
       <div className="vrata">
-        <img src={state === 'has' ? odprta : zaprta} alt="" width={300} height={300} draggable={false} />
+        <img src={has ? odprta : zaprta} alt="" width={300} height={300} draggable={false} />
         <KljuciVrsta sl={sl} />
         <Ikona label={L('Zapri', 'Close')} onClick={onClose}><X size={24} /></Ikona>
       </div>
-      {state === 'has' ? (
+      <p>{has
+        ? L(`Imaš ${kljucev(Kljuci.vsi, true)}. Eden odklene eno partijo.`, `You have ${kljucev(Kljuci.vsi, false)}. One unlocks one game.`)
+        : L('Ključ odklene eno partijo.', 'A key unlocks one game.')} {L(`Novi trije te čakajo ob polnoči, čez ${doPolnoci()}.`, `Three new ones are waiting at midnight, in ${doPolnoci()}.`)}</p>
+      {has && !info && <Gumb pri icon={<KljucIkona size={46} />} onClick={onGo}>{L('Odkleni', 'Unlock')}</Gumb>}
+      {(!has || info) && (
         <>
-          <p>{L(`Imaš ${kljucev(Kljuci.vsi, true)}. Eden odklene eno partijo.`, `You have ${kljucev(Kljuci.vsi, false)}. One unlocks one game.`)}</p>
-          <Gumb pri icon={<KljucIkona size={46} />} onClick={onGo}>{L('Odkleni', 'Unlock')}</Gumb>
-        </>
-      ) : (
-        <>
-          <p>{L(`Čarovniški šah odklene ključ. Novi trije te čakajo ob polnoči, čez ${doPolnoci()}.`, `A key unlocks wizard chess. Three new ones are waiting at midnight, in ${doPolnoci()}.`)}</p>
-          {state === 'pay' && <Gumb pri disabled={wait} icon={<KljucIkona size={46} />} onClick={() => void buy()}>{wait ? L('Trenutek …', 'One moment …') : <Zn t={L(`${PAKET} ključi za ${CENA} 💎`, `${PAKET} keys for ${CENA} 💎`)} />}</Gumb>}
-          {state === 'sign' && (
-            <>
-              <p>{L(`Dodatni ${PAKET} ključi stanejo ${CENA} diamante. Diamanti so v tvojem Google računu, nov račun jih dobi 10.`, `${PAKET} extra keys cost ${CENA} diamonds. Diamonds are kept in your Google account, and a new account gets 10.`)}</p>
-              <Gumb pri icon={<LogIn size={24} />} onClick={triggerRxSignIn}>{L('Prijava z Google', 'Sign in with Google')}</Gumb>
-            </>
-          )}
-          {state === 'few' && <p><Zn t={L(`Dodatni ${PAKET} ključi stanejo ${CENA} 💎, ti imaš ${imam} 💎.`, `${PAKET} extra keys cost ${CENA} 💎, you have ${imam} 💎.`)} /></p>}
-          {state === 'offline' && <p>{L('Za dodatne ključe rabiš povezavo z internetom.', 'You need an internet connection for extra keys.')}</p>}
-          {(state === 'few' || state === 'pay') && (
-            <>
-              <ul className="dobis">
-                <li><b><Zn t="+5 💎" /></b>{L(`ko povabljeni prijatelj odigra ${Kljuci.m1} minut`, `when a friend you invite has played ${Kljuci.m1} minutes`)}</li>
-                <li><b><Zn t="+15 💎" /></b>{L(`ko odigra še ${Kljuci.m2 - Kljuci.m1} minut`, `after ${Kljuci.m2 - Kljuci.m1} more minutes`)}</li>
-              </ul>
-              <Gumb pri={state === 'few'} icon={<UserPlus size={22} />} onClick={invite}>{L('Povabi prijatelja', 'Invite a friend')}</Gumb>
-              {state === 'few' && rxReady() && <Gumb icon={<ArrowLeftRight size={20} />} onClick={() => openRxShop('exchange')}>{L('Zamenjaj RX za diamante', 'Exchange RX for diamonds')}</Gumb>}
-            </>
-          )}
+          <Gumb pri={!has} icon={<Clapperboard size={24} />} onClick={() => setAd(true)}>{L('Oglas za 1 ključ', 'Watch an ad for 1 key')}</Gumb>
+          <div className="paketi">
+            <Gumb disabled={wait} icon={<KljucIkona size={36} />} onClick={() => void buy('kljuc')} aria-label={L('1 ključ za 1 diamant', '1 key for 1 diamond')}><b>1</b><Zn t="1 💎" /></Gumb>
+            <Gumb disabled={wait} icon={<KljucIkona size={36} />} onClick={() => void buy('trije_kljuci')} aria-label={L('3 ključi za 3 diamante', '3 keys for 3 diamonds')}><b>3</b><Zn t="3 💎" /></Gumb>
+          </div>
+          {!Kljuci.prijavljen && Kljuci.trgovina && <p className="mali">{L('Diamanti so v tvojem Google računu. Nov račun jih dobi 10.', 'Diamonds are kept in your Google account. A new account gets 10.')}</p>}
+          <div className="paketi">
+            <Gumb icon={<UserPlus size={20} />} onClick={invite} aria-label={L('Povabi prijatelja za do 20 diamantov', 'Invite a friend for up to 20 diamonds')}>{L('Povabi', 'Invite')} <Zn t="+20 💎" /></Gumb>
+            {rxReady() && <Gumb icon={<ArrowLeftRight size={20} />} onClick={() => openRxShop('exchange')}><Zn t={L('RX v 💎', 'RX to 💎')} /></Gumb>}
+          </div>
+          <p className="mali">{L(`Za povabilo dobiš 5 diamantov, ko prijatelj odigra ${Kljuci.m1} minut, in 15, ko odigra še ${Kljuci.m2 - Kljuci.m1}. Uganke so brez ključa.`, `An invite gives you 5 diamonds once your friend has played ${Kljuci.m1} minutes and 15 after ${Kljuci.m2 - Kljuci.m1} more. Puzzles need no key.`)}</p>
         </>
       )}
       {msg && <p role="status" className="opozorilo">{msg}</p>}
-      {import.meta.env.VITE_TEST && demo !== null && state !== 'has' && <p className="mali">{L(`Preizkusna stran: namišljenih diamantov imaš ${demo}, povabilo takoj doda 5.`, `Test page: you have ${demo} pretend diamonds, an invite adds 5 right away.`)}</p>}
+      {import.meta.env.VITE_TEST && demo !== null && (!has || info) && <p className="mali">{L(`Preizkusna stran: namišljenih diamantov imaš ${demo}, povabilo takoj doda 5.`, `Test page: you have ${demo} pretend diamonds, an invite adds 5 right away.`)}</p>}
     </Okno>
   );
 };

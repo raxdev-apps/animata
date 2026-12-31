@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Swords, Volume2, VolumeX } from 'lucide-react';
+import { Pointer, Swords, Volume2, VolumeX } from 'lucide-react';
 import { Cry, cry, cryReady, Glasba, Theme, THEME } from '../../engine/glasba';
 import type { Lang } from '../../engine/i18n';
 import { NAME, SLOGAN } from '../../engine/ime';
 import { Snd } from '../../engine/sound';
 import { Povsod, useUkazi } from '../../games/chess/glas/povsod';
-import { Gumb } from '../kamen/Kamen';
+import { Gumb, Naslov } from '../kamen/Kamen';
 import { buzz } from '../ui';
 import { JEZIKI } from '../../engine/jezik';
 import ikona from './ikona.webp';
@@ -39,6 +39,15 @@ const ease = (a: number, b: number, v: number) => {
 };
 const ring = (t: number, a: number, w: number, d: number) => (t < 0 ? 0 : a * Math.sin(t * w) * Math.exp(-t * d));
 const COL = '255,150,40';
+/** od dotika do trenutka, ko figura oživi (sekunde); enako je v hook.mp3 */
+const WAKE = 1.1;
+/** srce v kamnu: dvojni utrip na 1,7 s */
+const srce = (t: number): number => {
+  const p = (((t % 1.7) + 1.7) % 1.7);
+  const b = (x: number) => (x < 0 ? 0 : Math.min(1, x / 0.05) * Math.exp(-x * 5.5));
+  return b(p) + 0.75 * b(p - 0.27);
+};
+interface Kos { x: number; y: number; vx: number; vy: number; r: number; a: number; va: number; at: number; n: number }
 const HEAD = [[0, 0], [1, 0], [1, 0.485], [0.602, 0.485], [0.46, 0.54], [0.436, 0.545], [0.436, 0.8], [0, 0.8]];
 const COLLAR = [[0.437, 0.528], [0.585, 0.47], [0.603, 0.48], [0.601, 0.501], [0.462, 0.556], [0.437, 0.551]];
 interface Speck { x: number; y: number; v: number; r: number; s: number; a: number; q: number; spark: boolean; at: number; cx: number; cy: number }
@@ -57,20 +66,29 @@ export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boo
   const turn = useRef(0);
   const spot = useRef({ x: 0, y: 0, s: 1 });
   const told = useRef(awake);
+  /** kje se je igralec dotaknil kamna */
+  const tapAt = useRef({ x: innerWidth / 2, y: innerHeight * 0.6 });
+  const [miren] = useState(awake);
+  const koren = useRef<HTMLDivElement>(null);
+  const [struck, setStruck] = useState(awake);
 
-  const wake = useCallback(async () => {
+  const wake = useCallback((e?: React.MouseEvent) => {
     if (t0.current) return;
-    t0.current = -1;
+    if (e && e.detail) tapAt.current = { x: e.clientX, y: e.clientY };
+    t0.current = performance.now();
+    setStruck(true);
     Snd.init();
+    Glasba.strike();
     cryReady();
-    buzz(12);
-    t0.current = await Glasba.enter(theme);
+    buzz([35, 180, 14, 150, 14, 110, 14]);
+    void Glasba.enter(theme, t0.current, WAKE);
+    window.setTimeout(() => void cry('rzget'), WAKE * 1000 + 120);
     // uvod naj se sliši v celoti, šele potem začne poslušati
     window.setTimeout(() => Povsod.unlock(), 6000);
   }, [theme]);
   const react = (k: Cry) => {
     const now = performance.now();
-    if (now - t0.current < THEME[theme].wake * 1000 + 700) return;
+    if (now - t0.current < WAKE * 1000 + 700) return;
     // počaka, da prejšnji gib skoraj mine
     if (moves.current.some((m) => now - m.at < 450)) return;
     moves.current = [...moves.current.filter((m) => now - m.at < 4000), { k, at: now, landed: false }];
@@ -78,8 +96,7 @@ export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boo
     if (k !== 'kopito') void cry(k);
   };
   const touch = (e: React.MouseEvent) => {
-    if (!t0.current) return void wake();
-    if (t0.current < 0) return;
+    if (!t0.current) return wake(e);
     const { x, y, s } = spot.current;
     const u = (e.clientX - x) / s;
     const v = (e.clientY - y) / s;
@@ -89,7 +106,7 @@ export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boo
     else if (v >= 0.42 && v < 0.98 && u > 0.24 && u < 0.76) react('zar');
   };
 
-  useUkazi(true, ['play', 'neigh', 'hit'], (c) => (c === 'play' ? onPlay() : react(c === 'hit' ? 'kopito' : 'rzget')));
+  useUkazi(true, ['play', 'neigh', 'hit', 'wake'], (c) => (!t0.current ? wake() : c === 'play' ? onPlay() : react(c === 'hit' ? 'kopito' : 'rzget')));
 
   useEffect(() => {
     if (awake) void Glasba.loop(theme);
@@ -123,7 +140,18 @@ export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boo
     const burst = (at: number, cx: number, cy: number, sparks: number, dust: number) => {
       for (let i = 0; i < sparks + dust; i++) specks.push({ x: Math.random(), y: -0.05 - Math.random() * 0.3, v: 0.25 + Math.random() * 0.6, r: 1 + Math.random() * 3, s: (Math.random() - 0.5) * 0.05, a: Math.random() * 6.28, q: 0.1 + Math.random() * 0.4, spark: i < sparks, at, cx, cy });
     };
+    let kosi: Kos[] = [];
+    /** kosi kamna odletijo od točke */
+    const razbij = (at: number, cx: number, cy: number, n: number, moc: number) => {
+      if (calm) return;
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * 6.28;
+        const v = moc * (0.3 + Math.random());
+        kosi.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - moc * 0.45, r: 2.5 + Math.random() ** 2 * 11, a: Math.random() * 6, va: (Math.random() - 0.5) * 14, at, n: 4 + Math.floor(Math.random() * 3) });
+      }
+    };
     let hit = awake;
+    let poc = awake;
     let last = 0;
     let id = 0;
     const path = (p: number[][], s: number) => {
@@ -151,18 +179,24 @@ export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boo
       const dt = Math.min(0.05, now - last);
       last = now;
       const on = t0.current > 0;
-      const t = on ? (ms - t0.current) / 1000 : -1;
-      const w = on ? t - THEME[theme].wake : -9;
+      const t = on ? Math.max(0, (ms - t0.current) / 1000) : -1;
+      const w = on ? t - WAKE : -9;
       const l = on ? Glasba.pulse() : 0;
       const land = W > H && W >= 700;
       const s = land ? Math.min(H * 1.22, W * 0.86) : Math.min(W * 1.72, H * 0.92);
       const fx = (land ? W * 0.7 : W * 0.5) - s * 0.5;
       const fy = (land ? H * 1.02 : H - 92) - s * 0.955;
+      if (spot.current.y !== fy || spot.current.s !== s) koren.current?.style.setProperty('--srce', `${Math.round(fy + s * 0.6)}px`);
       spot.current = { x: fx, y: fy, s };
+      if (on && !poc) {
+        poc = true;
+        razbij(now, tapAt.current.x, tapAt.current.y, 16, 330);
+      }
       if (w > 0 && !hit) {
         hit = true;
-        burst(now, 0.5, 0.45, 34, 36);
-        buzz([40, 40, 90]);
+        burst(now, 0.5, 0.45, 80, 60);
+        razbij(now, fx + s * 0.5, fy + s * 0.5, 46, 760);
+        buzz([120, 60, 60]);
         setUp(true);
         if (!told.current) onAwake();
         told.current = true;
@@ -172,7 +206,14 @@ export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boo
       let leg = 0;
       let body = 0;
       let glow = 0;
-      let quake = w > 0 && w < 3 ? Math.exp(-w * 3.2) * (theme === 'b' ? 9 : 5) : 0;
+      let quake = w > 0 && w < 3 ? Math.exp(-w * 2.6) * 17 : 0;
+      // ob dotiku kamen poči, potem se trese vedno močneje, dokler ne eksplodira
+      if (on && w < 0) quake += 11 * Math.exp(-t * 9) + 5.5 * (t / WAKE) ** 3;
+      // ob prebujenju se vzpne in zarezgeta
+      if (w > 0 && w < 2.4) {
+        head += -15 * ease(0, 0.14, w) * (1 - ease(0.95, 1.9, w)) + 3 * Math.sin(w * 60) * ease(0.1, 0.25, w) * (1 - ease(0.8, 1.6, w));
+        body += -2.6 * ease(0, 0.2, w) * (1 - ease(0.9, 1.9, w));
+      }
       for (const m of moves.current) {
         const u = (ms - m.at) / 1000;
         if (u > 4) continue;
@@ -208,16 +249,26 @@ export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boo
           head += -6 * ease(0, 0.4, u) * (1 - ease(1.3, 2.4, u));
         }
       }
-      const waking = on ? ease(-1.6, 0.15, w) : 0;
+      const waking = on ? ease(-WAKE, 0.05, w) : 0;
+      const utrip = on ? 0 : srce(now);
+      // srce pospešuje do eksplozije, kot v zvoku
+      const hitro = on && w < 0 ? [0.3, 0.52, 0.71, 0.86, 0.97, 1.04].reduce((n, b) => n + (t > b ? Math.exp(-(t - b) * 14) : 0), 1.1 * Math.exp(-t * 7)) : 0;
       const idle = ease(1.5, 3, w);
-      glow += on ? (w < 0 ? waking * (Math.random() < 0.2 ? 0.63 : 0.75) : 0.62 + 0.55 * Math.exp(-w * 1.1) + l * 0.75) : 0.1 + 0.08 * Math.sin(now * 2.2);
+      glow += on ? (w < 0 ? waking * 0.8 + hitro * 0.75 : 0.62 + 1.7 * Math.exp(-w * 2.1) + l * 0.75) : 0.13 + 0.62 * utrip;
       x.setTransform(D, 0, 0, D, 0, 0);
       x.fillStyle = '#050b0d';
       x.fillRect(0, 0, W, H);
-      if (!calm) x.translate(quake * Math.sin(now * 71), quake * Math.cos(now * 63));
+      if (!calm) {
+        // kamera se pred eksplozijo zategne, nato jo odrine
+        const zz = on ? (w < 0 ? 1 + 0.035 * (t / WAKE) ** 2 : 1 + 0.13 * Math.exp(-w * 3.4)) : 1 + 0.004 * utrip;
+        x.translate(W / 2, H * 0.55);
+        x.scale(zz, zz);
+        x.translate(-W / 2, -H * 0.55);
+        x.translate(quake * Math.sin(now * 71), quake * Math.cos(now * 63));
+      }
       if (cave.width) {
         const z = Math.max(W / cave.width, H / cave.height) * (1.1 + (calm ? 0 : 0.05 * ease(0, 14, t)));
-        x.globalAlpha = on ? 0.34 + 0.5 * ease(-0.1, 1.4, w) + 0.1 * l : 0.34;
+        x.globalAlpha = on ? 0.34 + 0.5 * ease(-0.1, 1.4, w) + 0.1 * l + 0.2 * Math.min(1, hitro) : 0.36 + 0.16 * utrip;
         x.drawImage(cave, (W - cave.width * z) / 2, (H - cave.height * z) * 0.42, cave.width * z, cave.height * z);
         x.globalAlpha = 1;
       }
@@ -247,11 +298,68 @@ export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boo
       x.drawImage(T[0], 0, 0, s, s);
       x.restore();
       x.restore();
-      if (w > 0 && w < 0.7 && !calm) {
-        x.globalCompositeOperation = 'lighter';
-        x.fillStyle = `rgba(${COL},${0.5 * (1 - w / 0.7) ** 2})`;
-        x.fillRect(-20, -20, W + 40, H + 40);
-        x.globalCompositeOperation = 'source-over';
+      x.globalCompositeOperation = 'lighter';
+      // obroč, ki se širi po zaslonu
+      const val = (cx: number, cy: number, r: number, wd: number, a: number) => {
+        if (a <= 0.01 || r <= 0) return;
+        const q = x.createRadialGradient(cx, cy, Math.max(0, r - wd), cx, cy, r + wd * 0.35);
+        q.addColorStop(0, `rgba(${COL},0)`);
+        q.addColorStop(0.75, `rgba(255,196,110,${a})`);
+        q.addColorStop(1, `rgba(${COL},0)`);
+        x.fillStyle = q;
+        x.fillRect(-40, -40, W + 80, H + 80);
+      };
+      const hx = fx + s * 0.5;
+      const hy = fy + s * 0.6;
+      if (!on) {
+        // utrip iz srca kamna pokaže, kam se dotakniti
+        for (const d of [0, 0.27]) {
+          const u = ((((now - d) % 1.7) + 1.7) % 1.7) / 1.15;
+          if (u < 1) val(hx, hy, s * (0.05 + 0.3 * u ** 0.7), s * 0.05, (d ? 0.3 : 0.42) * (1 - u) ** 1.5);
+        }
+      } else if (t < 0.8) val(tapAt.current.x, tapAt.current.y, Math.max(W, H) * 0.75 * (t / 0.8) ** 0.6, 60, 0.7 * (1 - t / 0.8) ** 2);
+      if (w > 0 && w < 1.3) {
+        val(hx, hy - s * 0.1, Math.max(W, H) * 1.05 * (w / 0.95) ** 0.62, 130, 0.95 * Math.max(0, 1 - w / 0.95) ** 1.6);
+        if (!calm) {
+          // žarki iz razpok
+          x.save();
+          x.translate(hx, hy - s * 0.12);
+          x.rotate(w * 0.25);
+          const len = Math.max(W, H) * (0.5 + w);
+          for (let i = 0; i < 16; i++) {
+            const a = (i / 16) * 6.283 + Math.sin(i * 12.9) * 0.18;
+            const wd = 0.03 + 0.05 * Math.abs(Math.sin(i * 7.7));
+            const q = x.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);
+            q.addColorStop(0, `rgba(255,214,140,${0.55 * (1 - w / 1.3) ** 2})`);
+            q.addColorStop(1, `rgba(${COL},0)`);
+            x.fillStyle = q;
+            x.beginPath();
+            x.moveTo(0, 0);
+            x.lineTo(Math.cos(a - wd) * len, Math.sin(a - wd) * len);
+            x.lineTo(Math.cos(a + wd) * len, Math.sin(a + wd) * len);
+            x.fill();
+          }
+          x.restore();
+          x.fillStyle = `rgba(255,205,130,${0.8 * Math.max(0, 1 - w / 0.45) ** 2})`;
+          x.fillRect(-40, -40, W + 80, H + 80);
+        }
+      }
+      x.globalCompositeOperation = 'source-over';
+      kosi = kosi.filter((k) => now - k.at < 2.4 && k.y < H + 60);
+      for (const k of kosi) {
+        k.vy += 1500 * dt;
+        k.x += k.vx * dt;
+        k.y += k.vy * dt;
+        k.a += k.va * dt;
+        const vroc = Math.max(0, 1 - (now - k.at) / 0.9);
+        x.fillStyle = `rgb(${46 + 190 * vroc},${38 + 88 * vroc},${32 + 14 * vroc})`;
+        x.beginPath();
+        for (let i = 0; i < k.n; i++) {
+          const q = k.a + (i / k.n) * 6.283;
+          const r = k.r * (0.7 + 0.3 * Math.sin(i * 5.1 + k.r));
+          x[i ? 'lineTo' : 'moveTo'](k.x + Math.cos(q) * r, k.y + Math.sin(q) * r);
+        }
+        x.fill();
       }
       for (const p of motes) {
         p.y -= p.v * dt * (1 + l * 3);
@@ -302,14 +410,20 @@ export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boo
   }, []);
 
   return (
-    <div className={`vstop kamen ${up ? 'zbujen' : ''}`}>
+    <div className={`vstop kamen ${up ? 'zbujen' : ''} ${miren ? 'miren' : ''}`} data-l={lang} ref={koren}>
       <canvas ref={canvas} aria-hidden="true" />
       <button type="button" className="dotik" aria-label={up ? L('Dotakni se figure', 'Touch the piece') : L('Zbudi figuro', 'Wake the piece')} onClick={touch} />
       <h1 aria-label={NAME}>
         <img src={napis} alt="" width={1394} height={430} />
         <small>{SLOGAN[lang]}</small>
       </h1>
-      {!up && <p className="vabi">{L('Dotakni se kamna', 'Touch the stone')}</p>}
+      {!up && (
+        <div className={`vabi ${struck ? 'gre' : ''}`}>
+          <Naslov key={lang}>{L('Dotakni se', 'Touch')}</Naslov>
+          <Naslov key={`${lang}2`} className="velik">{L('kamna', 'the stone')}</Naslov>
+          <Pointer className="prst" size={58} strokeWidth={1.7} aria-hidden="true" />
+        </div>
+      )}
       <img className="ikona-igre zgoraj-levo" src={ikona} alt="" width={168} height={168} />
       <div className="jezik" role="group" aria-label="Jezik / Language">
         {JEZIKI.map((j) => (

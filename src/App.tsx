@@ -11,7 +11,7 @@ import { JEZIKI, prviJezik, shraniJezik } from './engine/jezik';
 import ikona from './ui/vstop/ikona.webp';
 import napis from './ui/vstop/napis-mali.webp';
 import napisCel from './ui/vstop/napis.webp';
-import { KljucIkona } from './games/chess/KljuciOkno';
+import { KljucIkona, KljuciOkno } from './games/chess/KljuciOkno';
 import { Odklep } from './games/chess/Odklep';
 import { MikPovsod } from './games/chess/glas/MikPovsod';
 import { Povsod, useUkazi } from './games/chess/glas/povsod';
@@ -55,6 +55,7 @@ export default function App() {
   const [resume, setResume] = useState(false);
   const [settings, setSettings] = useState(false);
   const [meet, setMeet] = useState(false);
+  const [keys, setKeys] = useState(false);
   const [snd, setSnd] = useState(() => Snd.isEnabled());
   const [profile, setProfile] = useState<ClubProfile>(() => Progress.getProfile());
   const [shopOn, setShopOn] = useState(false);
@@ -84,7 +85,7 @@ export default function App() {
     };
   }, []);
 
-  useUkazi(!gate && !page && !playing && !settings && !meet, ['plain', 'magic', 'army', 'pieces', 'puzzles', 'settings', ...(shopOn ? (['shop'] as const) : [])], (c) => {
+  useUkazi(!gate && !page && !playing && !settings && !meet && !keys, ['plain', 'magic', 'army', 'pieces', 'puzzles', 'settings', ...(shopOn ? (['shop'] as const) : [])], (c) => {
     if (c === 'plain' || c === 'magic' || c === 'army') setPage(c);
     else if (c === 'pieces') setMeet(true);
     else if (c === 'puzzles') start('puzzles');
@@ -167,7 +168,10 @@ export default function App() {
           </div>
         </div>
         <div className="nacini">
-          <Naslov>{L('Izberi šah', 'Choose chess')}</Naslov>
+          <div className="izberi">
+            <Naslov>{L('Izberi šah', 'Choose chess')}</Naslov>
+            <Gumb className="moji-kljuci" icon={<KljucIkona size={34} />} aria-label={L(`Ključi: ${Kljuci.vsi}`, `Keys: ${Kljuci.vsi}`)} onClick={() => setKeys(true)}>{String(Kljuci.vsi)}</Gumb>
+          </div>
           {MODES.map((m, i) => (
             <Stone as="button" type="button" key={m.id} className="nacin" r={13} seed={200 + i} onClick={() => { tap(); buzz(10); setPage(m.id); }}>
               <Medaljon who={m.face} size={78} />
@@ -177,7 +181,6 @@ export default function App() {
               </span>
               <ChevronRight size={24} />
               {m.id === 'army' && <span className="kmalu">{L('Kmalu', 'Soon')}</span>}
-              {m.id === 'magic' && <span className="kmalu kljuc" aria-label={L(`Ključi: ${Kljuci.vsi}`, `Keys: ${Kljuci.vsi}`)}><KljucIkona size={24} />{Kljuci.vsi}</span>}
             </Stone>
           ))}
           <div className="dvoje">
@@ -218,6 +221,7 @@ export default function App() {
         </div>
       )}
 
+      {keys && <div className="kamen"><KljuciOkno lang={lang} info onGo={() => setKeys(false)} onClose={() => setKeys(false)} /></div>}
       <Odklep />
       <MikPovsod lang={lang} quiet={playing === 'chess'} />
       {note && <div role="status" className="note">{note}</div>}

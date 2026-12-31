@@ -1,12 +1,12 @@
-/* Ključi za čarovniški šah, enako kot življenja v SkiTriglave: vsak dan ob polnoči so trije, partija porabi enega.
-   Ko zmanjkajo, igralec v skupni trgovini kupi 3 ključe za 3 diamante (izdelek 'trije_kljuci', plača in odšteje samo strežnik).
-   Dnevni se ob polnoči obnovijo na tri, kupljeni ostanejo, dokler jih ne porabi. Ključ se porabi šele z igralčevo prvo potezo. */
+/* Ključi za vse partije, enako kot življenja v SkiTriglave: vsak dan ob polnoči so trije, ena partija porabi enega.
+   Dodatni: en ključ za ogledan oglas ali 1 diamant (izdelka 'kljuc' in 'trije_kljuci', plača in odšteje samo strežnik).
+   Dnevni se ob polnoči obnovijo na tri, dodatni ostanejo, dokler jih ne porabi. Ključ se porabi šele z igralčevo prvo potezo. */
 import { Progress } from './progression';
 
 export const NA_DAN = 3;
-export const PAKET = 3;
-export const CENA = 3;
-const IZDELEK = 'trije_kljuci';
+/** paketi: koliko ključev, toliko diamantov */
+export const PAKETI = { kljuc: 1, trije_kljuci: 3 } as const;
+export type Paket = keyof typeof PAKETI;
 export type Placilo = 'spent' | 'insufficient' | 'signin' | 'busy' | 'error' | 'unknown' | 'limit';
 interface AppShop {
   use: (item: string) => Promise<Placilo>;
@@ -46,8 +46,8 @@ export const Kljuci = {
     if (this.danes > 0) Progress.setKeys(1, 0);
     else if (this.kupljeni > 0) Progress.setKeys(0, -1);
   },
-  dodaj(): void {
-    Progress.setKeys(0, PAKET);
+  dodaj(n: number): void {
+    Progress.setKeys(0, n);
   },
   get demo(): number | null {
     return demo;
@@ -63,19 +63,20 @@ export const Kljuci = {
     return demo !== null || !!lib()?.signedIn?.();
   },
   /** Plača in odšteje samo strežnik. Ključi so vpisani, preden pozabimo oznako nakupa, zato se isti nakup nikoli ne plača dvakrat. */
-  async kupi(): Promise<Placilo> {
+  async kupi(p: Paket): Promise<Placilo> {
+    const n = PAKETI[p];
     if (demo !== null) {
-      if (demo < CENA) return 'insufficient';
-      demo -= CENA;
-      this.dodaj();
+      if (demo < n) return 'insufficient';
+      demo -= n;
+      this.dodaj(n);
       return 'spent';
     }
     const a = app();
     if (!a) return 'error';
-    const r = await a.use(IZDELEK);
+    const r = await a.use(p);
     if (r === 'spent') {
-      this.dodaj();
-      a.used(IZDELEK);
+      this.dodaj(n);
+      a.used(p);
     }
     return r;
   },
@@ -113,4 +114,10 @@ export function kljucev(n: number, sl: boolean): string {
   if (!sl) return `${n} ${n === 1 ? 'key' : 'keys'}`;
   const m = n % 100;
   return `${n} ${m === 1 ? 'ključ' : m === 2 ? 'ključa' : m === 3 || m === 4 ? 'ključe' : 'ključev'}`;
+}
+/** tožilnik (imaš): 1 diamant, 2 diamanta, 3 diamante, 5 diamantov */
+export function diamantov(n: number, sl: boolean): string {
+  if (!sl) return `${n} ${n === 1 ? 'diamond' : 'diamonds'}`;
+  const m = n % 100;
+  return `${n} ${m === 1 ? 'diamant' : m === 2 ? 'diamanta' : m === 3 || m === 4 ? 'diamante' : 'diamantov'}`;
 }

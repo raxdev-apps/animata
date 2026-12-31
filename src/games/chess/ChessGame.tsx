@@ -57,7 +57,7 @@ interface Game {
   helped: boolean;
   /** vaja iz analize: brez nagrade */
   practice: boolean;
-  /** ključ za čarovniško partijo je že porabljen */
+  /** ključ za to partijo je že porabljen */
   paid?: boolean;
 }
 const NO = { ice: -1, shield: -1, leap: false, a: -1 };
@@ -243,7 +243,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
 
   const push = (uci: string) => {
     const x = g.current;
-    if (c.current.magic && !x.paid && human(x.s.t)) {
+    if (!x.practice && !x.paid && human(x.s.t)) {
       x.paid = true;
       Kljuci.porabi();
     }
@@ -669,9 +669,9 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     if (!human(g.current.s.t)) void rivalTurn();
   };
 
-  /** nova partija; za čarovniški šah rabi ključ */
+  /** nova partija; vsaka rabi ključ */
   const [gate, setGate] = useState<ChessConfig | null>(null);
-  const enter = (next: ChessConfig) => (!next.magic ? begin(next) : Kljuci.vsi ? odkleni(() => begin(next)) : setGate(next));
+  const enter = (next: ChessConfig) => (Kljuci.vsi ? odkleni(() => begin(next)) : setGate(next));
 
   useEffect(() => {
     if (!mount.current) return;

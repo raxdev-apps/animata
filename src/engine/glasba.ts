@@ -5,6 +5,7 @@ import konj from '../ui/vstop/konj.mp3?url';
 import ua from '../ui/vstop/uvod-a.mp3?url';
 import ub from '../ui/vstop/uvod-b.mp3?url';
 import uc from '../ui/vstop/uvod-c.mp3?url';
+import hk from '../ui/vstop/hook.mp3?url';
 import za from '../ui/vstop/zanka-a.mp3?url';
 import zb from '../ui/vstop/zanka-b.mp3?url';
 import zc from '../ui/vstop/zanka-c.mp3?url';
@@ -57,7 +58,7 @@ class Player {
     }
     return { ctx: b.ctx, g: this.gain };
   }
-  private start(buf: AudioBuffer, at: number, fade: number, loop: boolean): void {
+  private start(buf: AudioBuffer, at: number, fade: number, loop: boolean, from = 0): void {
     const o = this.out()!;
     const s = o.ctx.createBufferSource();
     const g = o.ctx.createGain();
@@ -71,7 +72,7 @@ class Player {
     if (fade) g.gain.linearRampToValueAtTime(1, at + fade);
     s.connect(g);
     g.connect(o.g);
-    s.start(at, loop ? 0.2 : 0);
+    s.start(at, loop ? 0.2 : from);
     this.live.push({ s, g });
   }
   private cut(fade: number): void {
@@ -84,24 +85,30 @@ class Player {
     this.live = [];
   }
   public preload(k: Theme): void {
-    // dekodiranje počaka na prvi dotik, prenos pa ne
+    // udarec ob dotiku mora biti takoj, zato je pripravljen vnaprej; uvod počaka na prvi dotik, prenos pa ne
+    void bytes(hk).then((b) => new OfflineAudioContext(1, 1, 44100).decodeAudioData(b)).then((b) => { this.punch = b; }, () => undefined);
     void fetch(THEME[k].intro).catch(() => undefined);
   }
-  /** Uvod in za njim zanka. Vrne trenutek, ko se je zvok res začel (performance.now). */
-  public async enter(k: Theme): Promise<number> {
+  private punch: AudioBuffer | null = null;
+  /** Pok kamna v istem trenutku kot dotik, po njem eksplozija in napis. */
+  public strike(): void {
+    if (this.punch) Snd.clip(this.punch, 0, 5.2, 0, 1);
+  }
+  /** Uvod in za njim zanka. Uvod preskoči mirni začetek: figura se zbudi lead sekund po dotiku ob času tap. */
+  public async enter(k: Theme, tap: number, lead: number): Promise<void> {
     const me = ++this.run;
     this.theme = k;
     this.level(1);
     const o = this.out();
-    if (!o) return performance.now();
+    if (!o) return;
     this.cut(0.2);
     // slika ne čaka na zvok več kot pol sekunde
     const intro = await Promise.race([buffer(THEME[k].intro), new Promise<null>((ok) => setTimeout(() => ok(null), 600))]);
-    if (me !== this.run) return performance.now();
+    if (me !== this.run) return;
     const at = o.ctx.currentTime + 0.04;
-    if (intro) this.start(intro, at, 0, false);
-    void buffer(THEME[k].loop).then((b) => b && me === this.run && this.start(b, Math.max(o.ctx.currentTime + 0.05, intro ? at + THEME[k].to : 0), 2.6, true));
-    return performance.now() + 40;
+    const from = Math.max(0, THEME[k].wake - lead + (performance.now() - tap) / 1000 + 0.04);
+    if (intro) this.start(intro, at, 0.25, false, from);
+    void buffer(THEME[k].loop).then((b) => b && me === this.run && this.start(b, Math.max(o.ctx.currentTime + 0.05, intro ? at + THEME[k].to - from : 0), 2.6, true));
   }
   /** Samo zanka, brez uvoda; če že igra, teče naprej. */
   public async loop(k: Theme): Promise<void> {
