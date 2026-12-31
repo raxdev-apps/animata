@@ -2,7 +2,6 @@
   "name": "Animata · RAXDEV",
   "short_name": "Animata",
   "description": "Živi šah: kamnite figure oživijo na tvoj glas ali dotik.",
-  "id": "/animata/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

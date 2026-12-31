@@ -1,4 +1,4 @@
-# Animata: ob vsakem nalaganju na main se igra zgradi (Vite) in objavi na https://raxdevlab.com/animata/
+# Animata: ob vsakem nalaganju na main se igra zgradi (Vite) in objavi na https://raxdevlab.com/animata/ (relativne poti, zato dela tudi pod prejšnjim imenom repozitorija)
 name: Zgradi in objavi Animata
 on:
   push:
@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund --legacy-peer-deps
-      - run: npx vite build --base=/animata/
+      - run: npx vite build --base=./
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
