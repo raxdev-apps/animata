@@ -16,6 +16,7 @@ import { Povsod, useUkazi } from './games/chess/glas/povsod';
 import { Vstop } from './ui/vstop/Vstop';
 import { MODE_NAME } from './games/chess/config';
 import { Mode, NacinStran } from './games/chess/NacinStran';
+import { Zn } from './components/Zn';
 import { buzz, tap } from './ui/ui';
 import { Gumb, Ikona, Izbira, Medaljon, Naslov, Okno, Portrait, Stikalo, Stone } from './ui/kamen/Kamen';
 import domov from './ui/kamen/assets/domov.webp';
@@ -167,6 +168,7 @@ export default function App() {
               </span>
               <ChevronRight size={24} />
               {m.id === 'army' && <span className="kmalu">{L('Kmalu', 'Soon')}</span>}
+              {m.id === 'magic' && <span className="kmalu"><Zn t="1 💎" /></span>}
             </Stone>
           ))}
           <div className="dvoje">

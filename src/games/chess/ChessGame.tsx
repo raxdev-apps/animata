@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, Award, Eye, Flame, Gem, House, Lightbulb, Menu, MoveUpRight, RotateCcw, Shield, Snowflake, Swords, Undo2, X } from 'lucide-react';
 import { Zn } from '../../components/Zn';
 import { COPY, Lang } from '../../engine/i18n';
+import { Vstopnica } from '../../engine/vstopnica';
+import { VstopOkno } from './VstopOkno';
 import { rxProgress } from '../../engine/rxCloud';
 import { Progress } from '../../engine/progression';
 import { RIVALS, rivalName, rivalShort } from '../../engine/rivals';
@@ -54,6 +56,8 @@ interface Game {
   helped: boolean;
   /** vaja iz analize: brez nagrade */
   practice: boolean;
+  /** vstopnica za čarovniško partijo je že porabljena */
+  paid?: boolean;
 }
 const NO = { ice: -1, shield: -1, leap: false, a: -1 };
 const ICON: Record<Card, React.ReactNode> = { ice: <Snowflake size={20} />, shield: <Shield size={20} />, leap: <MoveUpRight size={20} />, swap: <ArrowLeftRight size={20} /> };
@@ -238,6 +242,10 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
 
   const push = (uci: string) => {
     const x = g.current;
+    if (c.current.magic && !x.paid && human(x.s.t)) {
+      x.paid = true;
+      Vstopnica.use();
+    }
     x.hist.push({ s: x.s, last: x.last, w: x.caps.w.length, b: x.caps.b.length, cards: { w: [...x.cards.w], b: [...x.cards.b] }, clk: { ...x.clk } });
     x.uci.push(uci);
   };
@@ -660,6 +668,10 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     if (!human(g.current.s.t)) void rivalTurn();
   };
 
+  /** nova partija; za čarovniški šah najprej vstopnica */
+  const [gate, setGate] = useState<ChessConfig | null>(null);
+  const enter = (next: ChessConfig) => (next.magic && !Vstopnica.held ? setGate(next) : begin(next));
+
   useEffect(() => {
     if (!mount.current) return;
     const sc = new ChessScene3D(mount.current, (sq) => clickRef.current(sq));
@@ -682,7 +694,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
       saved = null;
     }
     if (resume && saved?.g?.hist?.length) {
-      begin(saved.cfg, saved.g);
+      begin(saved.cfg, { ...saved.g, paid: true });
       flash(L('Nadaljujeva', 'Welcome back'), 'gold', L('Partija je tam, kjer si jo pustil', 'Your game is where you left it'), 1700);
     } else begin(cfg);
     return () => {
@@ -723,17 +735,17 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   useEffect(() => Povsod.report(cfg.voice ? earState : 'off'), [earState, cfg.voice]);
   /** odprto je okno: veljajo besede, ne poteze */
   const talking = useRef(false);
-  talking.current = menu || review || !!end;
+  talking.current = menu || review || !!end || !!gate;
   useUkazi(!talking.current, fall ? [] : ['menu'], () => { setDraft(cfg); setTab('game'); setMenu(true); });
-  useUkazi(menu, ['resume', 'again', 'home', 'close'], (k) => {
+  useUkazi(menu && !gate, ['resume', 'again', 'home', 'close'], (k) => {
     if (k === 'home') onHome();
-    else if (k === 'again') begin(cfg);
+    else if (k === 'again') enter(cfg);
     else setMenu(false);
   });
   const after1 = end && !review && c.current.vs === 'ai' && !g.current.practice && end.outcome === 'win' && cfg.lvl < 5;
-  useUkazi(!!end && !review, ['again', ...(after1 ? (['next'] as const) : []), 'review', ...(rxReady() ? (['shop'] as const) : []), 'home', 'close'], (k) => {
-    if (k === 'again') begin(cfg);
-    else if (k === 'next') begin({ ...cfg, lvl: (cfg.lvl + 1) as Level });
+  useUkazi(!!end && !review && !gate, ['again', ...(after1 ? (['next'] as const) : []), 'review', ...(rxReady() ? (['shop'] as const) : []), 'home', 'close'], (k) => {
+    if (k === 'again') enter(cfg);
+    else if (k === 'next') enter({ ...cfg, lvl: (cfg.lvl + 1) as Level });
     else if (k === 'shop') openRxShop();
     else if (k === 'review') {
       if (g.current.hist.length < 6 || (cfg.magic && g.current.cards.w.length + g.current.cards.b.length < CARDS.length * 2)) return;
@@ -1041,9 +1053,9 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
               {cfg.voice && <Slisano sl={sl} />}
             </div>
           )}
-          <Gumb pri onClick={() => (changed ? begin(draft) : setMenu(false))}>{changed ? L('Začni s tem', 'Start with this') : L('Nadaljuj', 'Continue')}</Gumb>
+          <Gumb pri onClick={() => (changed ? enter(draft) : setMenu(false))}>{changed ? L('Začni s tem', 'Start with this') : L('Nadaljuj', 'Continue')}</Gumb>
           <div className="par">
-            <Gumb icon={<RotateCcw size={19} />} onClick={() => (changed ? setMenu(false) : begin(cfg))}>{changed ? L('Nadaljuj', 'Continue') : L('Začni znova', 'Start over')}</Gumb>
+            <Gumb icon={<RotateCcw size={19} />} onClick={() => (changed ? setMenu(false) : enter(cfg))}>{changed ? L('Nadaljuj', 'Continue') : L('Začni znova', 'Start over')}</Gumb>
             <Gumb icon={<House size={20} />} onClick={onHome}>{L('Domov', 'Home')}</Gumb>
           </div>
           {canGiveUp && <button type="button" className="tiho" onClick={() => { tap(); setMenu(false); menuRef.current = false; finish(foe, L('Partijo si predal.', 'You resigned.')); }}>{L('Predaj partijo', 'Resign')}</button>}
@@ -1075,12 +1087,13 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
           face={ai ? face(foe) : undefined}
           rival={ai ? rival : undefined}
           next={ai && !x.practice && end.outcome === 'win' && cfg.lvl < 5 ? RIVALS.chess[cfg.lvl] : undefined}
-          onAgain={() => begin(cfg)}
-          onNext={() => begin({ ...cfg, lvl: (cfg.lvl + 1) as Level })}
+          onAgain={() => enter(cfg)}
+          onNext={() => enter({ ...cfg, lvl: (cfg.lvl + 1) as Level })}
           onHome={onHome}
           onReview={!spent && x.hist.length >= 6 ? () => { scene.current?.wide(); sync(); setReview(true); } : undefined}
         />
       )}
+      {gate && <VstopOkno lang={lang} onClose={() => setGate(null)} onGo={() => { const n = gate; setGate(null); begin(n); }} />}
       {review && (
         <Review
           lang={lang}

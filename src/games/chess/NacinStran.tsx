@@ -7,6 +7,8 @@ import { Gumb, Ikona, Izbira, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kam
 import type { Level } from './brain';
 import { GlasOkno, StikaloGlasu } from './glas/Glas';
 import { Povsod, useGlas, useUkazi } from './glas/povsod';
+import { Vstopnica } from '../../engine/vstopnica';
+import { VstopOkno } from './VstopOkno';
 import { VDvoje } from './glas/VDvoje';
 import { CHESS_KEY, ChessConfig, KIND_NAME, loadChess, MODE_NAME, unfinished } from './config';
 
@@ -33,7 +35,7 @@ const STEPS: Record<'plain' | 'army', Row[]> = {
 };
 const ABOUT: Record<Mode, [string, string]> = {
   plain: ['Prava pravila, brez dodatkov. Šteje za rejting.', 'The real rules, no extras. Counts for your rating.'],
-  magic: ['Vse kot navadni šah, zraven pa štirje dodatki. Vsak igralec lahko vsakega uporabi enkrat na partijo. Ne šteje za rejting.', 'Classic chess plus four extras. Each player may use each one once per game. Not rated.'],
+  magic: ['Vse kot navadni šah, zraven pa štirje dodatki. Vsak igralec lahko vsakega uporabi enkrat na partijo. Ne šteje za rejting. Prva partija je brezplačna, vsaka naslednja stane 1 diamant.', 'Classic chess plus four extras. Each player may use each one once per game. Not rated. Your first game is free, each one after that costs 1 diamond.'],
   army: ['Ta način še izdelujeva. Pravila so že določena.', 'This mode is still being built. The rules are already set.'],
 };
 
@@ -44,7 +46,10 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
   const [cfg, setCfg] = useState<ChessConfig>(() => ({ ...loadChess(), magic: mode === 'magic', vs: 'ai', lvl: (firstUnbeaten(RIVALS.chess) + 1) as Level }));
   const set = (n: Partial<ChessConfig>) => setCfg((c) => ({ ...c, ...n }));
   const [old] = useState(() => (mode === 'army' ? null : unfinished(mode === 'magic')));
-  const go = (friends: boolean) => {
+  /** čarovniška partija čaka na vstopnico; vrednost pove, ali je v dvoje */
+  const [gate, setGate] = useState<boolean | null>(null);
+  const go = (friends: boolean, paid = false) => {
+    if (mode === 'magic' && !paid && !Vstopnica.held) return setGate(friends);
     saveCfg(CHESS_KEY, { ...cfg, vs: friends ? 'friends' : 'ai' });
     onPlay(friends);
   };
@@ -53,7 +58,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
   const [duo, setDuo] = useState(false);
   const glas = useGlas().on;
   if (!!cfg.voice !== glas) set({ voice: glas });
-  const free = !meet && !talk && !duo;
+  const free = !meet && !talk && !duo && gate === null;
   useUkazi(free, mode === 'army' ? ['close', 'home'] : ['play', ...(old ? (['resume'] as const) : []), 'duo', 'pieces', 'close'], (c) => {
     if (c === 'play') go(false);
     else if (c === 'resume' && old) onPlay(old.vs === 'friends', true);
@@ -104,6 +109,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
     </div>
     {meet && <Suspense fallback={null}><Studio lang={lang} side={cfg.side === 'w' ? 'w' : 'k'} onClose={() => setMeet(false)} /></Suspense>}
     {duo && <VDvoje lang={lang} voice={!!cfg.voice} onVoice={(v) => Povsod.set(v)} onPlay={() => go(true)} onClose={() => setDuo(false)} />}
+    {gate !== null && <VstopOkno lang={lang} onClose={() => setGate(null)} onGo={() => go(gate, true)} />}
     {talk && <GlasOkno lang={lang} onClose={() => setTalk(false)} />}
     </>
   );

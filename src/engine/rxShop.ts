@@ -41,8 +41,8 @@ export function initRxShop(lang: () => Lang, say: (m: string) => void): void {
   const w = window as unknown as RxWindow;
   if (shop || !w.RXShop) return;
   w.RX_ECONOMY_APP = {
-    sl: ['mRX zaslužiš z vsako odigrano partijo, za zmago več. Igra dveh na isti napravi prinese manj.', 'Prednosti v igri ne moreš kupiti.', 'Za najvišjo stopnjo dobiš 10 💎.'],
-    en: ['You earn mRX with every match you play, and more when you win. Two players on one device earn less.', 'You can’t buy an advantage.', 'The top rank gives you 10 💎.'],
+    sl: ['mRX zaslužiš z vsako odigrano partijo, za zmago več. Igra dveh na isti napravi prinese manj.', 'Čarovniški šah stane 1 💎 na partijo, prva je brezplačna. Navadni šah in uganke so brezplačni. Prednosti v igri ne moreš kupiti.', 'Za najvišjo stopnjo dobiš 10 💎.'],
+    en: ['You earn mRX with every match you play, and more when you win. Two players on one device earn less.', 'Wizard chess costs 1 💎 per game and the first one is free. Classic chess and puzzles are free. You can’t buy an advantage.', 'The top rank gives you 10 💎.'],
   };
   try {
     shop = w.RXShop.init({

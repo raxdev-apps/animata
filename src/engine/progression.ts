@@ -26,6 +26,8 @@ export interface ClubProfile {
   /** partije dveh igralcev na eni napravi danes (dan, število) */
   localDay?: string;
   localN?: number;
+  /** brezplačna prva čarovniška partija je že odigrana */
+  wizardTried?: boolean;
 }
 
 export type Outcome = 'win' | 'loss' | 'draw';
@@ -257,6 +259,12 @@ class ClubProgress {
     this.save();
     const mrx = this.onResult?.(150, this.getRankIndex() >= 5) ?? 0;
     return { xp: 50, mrx, streak: this.profile.streak, levelUp: this.getRankIndex() > before, firstWin: true };
+  }
+
+  public wizardTried(): void {
+    if (this.profile.wizardTried) return;
+    this.profile.wizardTried = true;
+    this.save();
   }
 
   public trickStars(id: string): number {

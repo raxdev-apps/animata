@@ -239,3 +239,6 @@
 .vrh .znak-napis { min-height: 44px; }
 @media (orientation: portrait) and (max-width: 699px) { :root .kamen .pult:not(.brez) .karte .gumb { gap: 4px; padding: 0 2px; font-size: 14.5px; & svg { width: 17px; } } .pult:not(.brez) .desno .dejanja { gap: 4px; padding-right: 62px; } }
 @media (orientation: landscape) and (max-height: 500px) { .karte, .pult.brez .karte { width: 98px; grid-template-columns: 48px 48px; gap: 5px 2px; } }
+/* vstopnica za čarovniški šah */
+.vstopnica .okno p { font-size: 18px; line-height: 1.35; } .vstopnica .okno p.mali { font-size: 15.5px; } .vstopnica .opozorilo { color: #ffcf7a; font-weight: 700; }
+.dobis { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .dobis li { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 10px; min-height: 46px; padding: 6px 12px; border-radius: 11px; background: rgba(0, 0, 0, .3); font-size: 16.5px; line-height: 1.2; } .dobis b { color: #ffd98a; font-size: 19px; white-space: nowrap; }
