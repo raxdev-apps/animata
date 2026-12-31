@@ -222,6 +222,8 @@ export default function App() {
       )}
 
       {keys && <div className="kamen"><KljuciOkno lang={lang} info onGo={() => setKeys(false)} onClose={() => setKeys(false)} /></div>}
+      {/* skupna ponudba prijave počaka, dokler je v strani odprt dialog: ne sme čez začetek, partijo ali okna */}
+      {(gate || playing || page || settings || meet || keys) && <dialog open aria-hidden="true" style={{ display: 'none' }} />}
       <Odklep />
       <MikPovsod lang={lang} quiet={playing === 'chess'} />
       {note && <div role="status" className="note">{note}</div>}
