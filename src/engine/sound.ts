@@ -66,6 +66,13 @@ class SoundEngine {
     }
   }
 
+  /** Stran v ozadju ali zaklenjen telefon: igra utihne in ne troši baterije. */
+  public rest(hidden: boolean): void {
+    if (!this.ctx) return;
+    if (hidden) void this.ctx.suspend().catch(() => undefined);
+    else void this.ctx.resume().catch(() => undefined);
+  }
+
   private ok(): boolean {
     return this.enabled && !!this.ctx && !!this.master;
   }

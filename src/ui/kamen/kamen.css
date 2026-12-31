@@ -71,7 +71,7 @@
 .mini { width: var(--mini); height: var(--mini); padding: 10px; touch-action: none; cursor: pointer; } .mini > canvas:last-child { position: static; display: block; width: 100%; height: 100%; filter: none; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .8); }
 .desno { min-width: 0; display: flex; flex-direction: column; gap: 7px; } .pult .dejanja { grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 7px; } .dejanja .gumb { min-height: 46px; font-size: 15.5px; }
 .podatki { flex: 1; min-height: 84px; padding: 11px 13px; font-weight: 500; font-size: 16px; line-height: 1.16; overflow: hidden; } .podatki .h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .podatki h2 { font-size: 17.5px; line-height: 1.1; margin-bottom: 4px; } .podatki .h span { font-size: 14px; color: var(--tih); white-space: nowrap; } .podatki .zdaj { margin-top: 4px; font-weight: 700; color: var(--zar); } .podatki .bad { color: #ff9a7a; } .podatki .ok { color: #9fe0b4; }
-.karte { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .karte .gumb { min-height: 42px; font-size: 13.5px; gap: 6px; padding: 0 4px; letter-spacing: .01em; } .karte .gumb.on { transform: translateY(-2px); } .karte .gumb.on::after { content: ''; position: absolute; z-index: -2; inset: 2px; border-radius: 10px; box-shadow: 0 0 16px 5px rgba(255, 181, 74, .6); }
+.karte { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } .karte .gumb { min-height: 44px; font-size: 13.5px; gap: 6px; padding: 0 4px; letter-spacing: .01em; } .karte .gumb.on { transform: translateY(-2px); } .karte .gumb.on::after { content: ''; position: absolute; z-index: -2; inset: 2px; border-radius: 10px; box-shadow: 0 0 16px 5px rgba(255, 181, 74, .6); }
 .pult.brez .karte { grid-template-columns: repeat(4, 1fr); } .pult.brez .podatki { min-height: 0; }
 .kamen .shout { font-family: Cinzel, serif; font-weight: 900; letter-spacing: .02em; } .kamen .shout small { font: 700 19px/1.2 'Alegreya Sans', sans-serif; } .kamen .shout.gold { color: #ffd57e; }
 .kamen .confetti i { border-radius: 1px; }
@@ -109,7 +109,7 @@
 .caps:empty { display: none; }
 .igralec.on::after { box-shadow: 0 0 0 1px rgba(255, 190, 90, .6), 0 0 18px 7px rgba(255, 170, 60, .7); }
 .stran .igraj { position: sticky; bottom: 0; z-index: 3; } .stran .igraj::before { content: ''; position: absolute; z-index: -1; inset: -16px -12px calc(-14px - var(--sb)); background: linear-gradient(transparent, rgba(15, 11, 9, .92) 40%); pointer-events: none; }
-@media (orientation: portrait) and (max-height: 740px) { .pult:not(.brez) { --mini: 162px; } .karte .gumb { min-height: 38px; } .dejanja .gumb { min-height: 42px; } }
+@media (orientation: portrait) and (max-height: 740px) { .pult:not(.brez) { --mini: 162px; } .karte .gumb, .dejanja .gumb { min-height: 44px; } }
 @media (orientation: landscape) { .stran { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; justify-content: center; align-items: start; gap: 10px 12px; padding-inline: max(12px, calc(50% - 440px)); } .stran > * { width: 100%; } .stran .vrsta { grid-column: 1; } .stran .igraj { grid-column: 2; grid-row: 1; position: relative; } .stran .igraj::before { display: none; } .stran .igraj .gumb { min-height: 50px; } .stran .igraj .pri { font-size: 22px; } }
 .igraj .nadaljuj { grid-column: 1 / -1; }
 @media (orientation: landscape) { .stran .igraj .nadaljuj { grid-row: 2; min-height: 44px; } }
@@ -235,3 +235,7 @@
 @media (orientation: landscape) { .vstop .jezik { left: auto; right: 70px; transform: none; } }
 @media (orientation: portrait) and (max-height: 740px) { .vstop .zgoraj-levo { display: none; } .vstop .jezik { left: auto; right: 66px; transform: none; } .vstop .jezik button { padding: 0 8px; } .vstop .jezik span { display: none; } .vstop .jezik span + span { display: inline; } .vstop h1 { left: 12px; transform: none; top: calc(10px + var(--st)); width: calc(100vw - 192px); max-width: 300px; } .vstop h1 small { display: none; } }
 @media (orientation: portrait) and (min-width: 700px) { .vstop h1 { width: 470px; } }
+/* pregled po kopitu: gumbi vsaj 44 pik, dodatki v ležečem telefonu v dveh stolpcih */
+.vrh .znak-napis { min-height: 44px; }
+@media (orientation: portrait) and (max-width: 699px) { :root .kamen .pult:not(.brez) .karte .gumb { gap: 4px; padding: 0 2px; font-size: 14.5px; & svg { width: 17px; } } .pult:not(.brez) .desno .dejanja { gap: 4px; padding-right: 62px; } }
+@media (orientation: landscape) and (max-height: 500px) { .karte, .pult.brez .karte { width: 98px; grid-template-columns: 48px 48px; gap: 5px 2px; } }

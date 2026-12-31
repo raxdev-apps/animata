@@ -1,9 +1,9 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { ChevronRight, Crown, Gem, Puzzle, Settings, X } from 'lucide-react';
+import { ChevronRight, Crown, Gem, Puzzle, Settings, UserPlus, X } from 'lucide-react';
 import { COPY, Lang } from './engine/i18n';
 import { ClubProfile, Progress } from './engine/progression';
 import { initRxShop, openRxShop, rxMatch, rxReady } from './engine/rxShop';
-import { initRxCloudBridge } from './engine/rxCloud';
+import { initRxCloudBridge, openRxPortal, rxProgress } from './engine/rxCloud';
 import { Snd } from './engine/sound';
 import { Glasba } from './engine/glasba';
 import { NAME } from './engine/ime';
@@ -66,12 +66,16 @@ export default function App() {
       }
     );
     Progress.onResult = rxMatch;
+    Progress.onProgress = rxProgress;
     setShopOn(rxReady());
     initRxCloudBridge();
     // dvorana se naloži vnaprej, da se partija odpre takoj
     const id = window.setTimeout(() => void load.chess(), 900);
     const off = Progress.subscribe(setProfile);
+    const rest = () => Snd.rest(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', rest);
     return () => {
+      document.removeEventListener('visibilitychange', rest);
       clearTimeout(id);
       off();
     };
@@ -108,6 +112,12 @@ export default function App() {
     setProfile(Progress.getProfile());
   }, []);
 
+  const invite = () => {
+    tap();
+    if (openRxPortal()) return setSettings(false);
+    setNote(L('Povabilo odpreš v igri na raxdevlab.com.', 'Invites open in the game on raxdevlab.com.'));
+    window.setTimeout(() => setNote(''), 3400);
+  };
   const chooseLang = (l: Lang) => {
     setLang(l);
     shraniJezik(l);
@@ -191,6 +201,7 @@ export default function App() {
               <div data-pit="9"><b>{profile.gamesWon}</b><span>{L('zmag', 'wins')}</span></div>
               <div data-pit="9"><b>{profile.bestStreak}</b><span>{L('najdaljši niz', 'best streak')}</span></div>
             </div>
+            <Gumb icon={<UserPlus size={22} />} onClick={invite}>{L('Povabi prijatelja', 'Invite a friend')}</Gumb>
             <a className="tiho" style={{ textAlign: 'center' }} href="https://raxdevlab.com/" target="_blank" rel="noopener noreferrer">{L('Več iger na raxdevlab.com', 'More games on raxdevlab.com')}</a>
           </Okno>
         </div>

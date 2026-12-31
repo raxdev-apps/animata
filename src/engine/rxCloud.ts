@@ -39,6 +39,8 @@ interface RxCloudAPI {
   sync: () => Promise<void>;
   user: () => RxCloudUser | null;
   status: () => RxCloudStatus;
+  open?: () => void;
+  progress?: () => void;
   onChange: (fn: (ev: { user: RxCloudUser | null; status: RxCloudStatus }) => void) => void;
 }
 
@@ -161,6 +163,17 @@ export function triggerRxSignIn(): void {
   if (window.RXCloud) {
     window.RXCloud.signIn();
   }
+}
+
+/** Pravi napredek v igri: minute igranja štejejo tudi po dveh urah. */
+export function rxProgress(): void {
+  window.RXCloud?.progress?.();
+}
+/** Skupni RX Portal, v njem je tudi Povabi prijatelja. Vrne false, če ga na tej strani ni. */
+export function openRxPortal(): boolean {
+  if (!window.RXCloud?.open) return false;
+  window.RXCloud.open();
+  return true;
 }
 
 export function triggerRxSync(): void {

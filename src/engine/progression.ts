@@ -201,6 +201,7 @@ class ClubProgress {
 
   /** Igra na isti napravi nima pravega nasprotnika: malo mRX (največ 10-krat na dan), brez XP, zmag in niza. */
   public recordLocal(): MatchReward {
+    this.onProgress?.();
     const d = new Date();
     const day = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
     if (this.profile.localDay !== day) {
@@ -216,6 +217,7 @@ class ClubProgress {
 
   /** Trik udarec: nagrada je samo za prvo rešitev, zvezdice lahko igralec še izboljša. */
   public recordTrick(id: string, stars: number): MatchReward {
+    this.onProgress?.();
     const old = this.profile.tricks?.[id] || 0;
     const before = this.getRankIndex();
     const xp = old ? 0 : 30;
@@ -266,6 +268,8 @@ class ClubProgress {
   }
 
   /** Trgovina se priklopi od zunaj, da napredek ne pozna denarnice. */
+  /** odigrano ali rešeno, tudi kadar nagrade ni več */
+  public onProgress?: () => void;
   public onResult?: (mrx: number, topRank: boolean) => number;
 
   public lostStreak(): number {

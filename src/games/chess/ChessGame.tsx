@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, Award, Eye, Flame, Gem, House, Lightbulb, Menu, MoveUpRight, RotateCcw, Shield, Snowflake, Swords, Undo2, X } from 'lucide-react';
 import { Zn } from '../../components/Zn';
 import { COPY, Lang } from '../../engine/i18n';
+import { rxProgress } from '../../engine/rxCloud';
 import { Progress } from '../../engine/progression';
 import { RIVALS, rivalName, rivalShort } from '../../engine/rivals';
 import { Snd } from '../../engine/sound';
@@ -274,6 +275,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
       const move = human(by) ? [] : mv.castle ? [(mv.t & 7) === 6 ? 'mala' : 'velika'] : [mv.p.toLowerCase(), mv.cap && 'vzame', squareName(mv.t).toLowerCase()];
       // mat razglasi dvorana sama
       if (mate ? c.current.rival && move.length : human(by) ? chk : c.current.rival) tellIt(...move, !mate && chk && 'sah');
+      if (human(by) && x.hist.length % 10 < 2) rxProgress();
       after();
     });
   };
