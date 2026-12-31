@@ -173,3 +173,18 @@
 @media (orientation: portrait) and (max-height: 740px) { .kartoteka { gap: 6px; padding-top: 22px; } .kartoteka h1 { font-size: 30px; } .podatki-f { grid-template-columns: 82px 1fr; } .gibanje { width: 82px; height: 82px; } .podatki-f dl { font-size: 14.5px; gap: 2px 10px; } .vrsta-f .medal { zoom: .85; } .kartoteka .gumb { min-height: 44px; } .kartoteka > p { font-size: 15.5px; } }
 .glasnost { --glas: 0; display: block; height: 7px; border-radius: 4px; background: linear-gradient(90deg, #63c98a, #ffc55c) 0 0 / calc(var(--glas) * 100%) 100% no-repeat, rgba(255, 240, 210, .12); }
 .ucenje > .ovira { font-size: 23px; color: #ff9d7c; }
+/* ── oznake polj na mali šahovnici: številke levo, črke spodaj ── */
+.kamen { font-variant-numeric: lining-nums; }
+.mini { --os: 20px; padding: 7px 7px var(--os) var(--os); } .mini .os { position: absolute; display: grid; font: 700 14.5px/1 'Alegreya Sans', system-ui, sans-serif; color: #ffd483; pointer-events: none; } .mini .os i { display: grid; place-items: center; font-style: normal; }
+.mini .stevilke { left: 0; width: var(--os); top: 7px; bottom: var(--os); grid-template-rows: repeat(8, 1fr); } .mini .crke { bottom: 0; height: var(--os); left: var(--os); right: 7px; grid-template-columns: repeat(8, 1fr); }
+@media (orientation: portrait) and (min-height: 741px) { .pult { --mini: clamp(150px, 23dvh, 212px); } .pult.govor { --mini: clamp(170px, 26dvh, min(238px, 56vw)); } }
+@media (orientation: portrait) and (max-height: 740px) { .mini { --os: 17px; } .mini .os { font-size: 12.5px; } }
+.dvojica { display: grid; gap: 10px; } .dvojica .menjaj { justify-self: center; min-height: 44px; font-size: 15px; }
+.oseba { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; } .oseba label { display: grid; gap: 3px; min-width: 0; } .oseba label > span { font-size: 14px; font-weight: 500; color: var(--tih); } .oseba .tiho { margin: 0; padding: 0; font-size: 15px; } .oseba > b { font-size: 22px; } .oseba > svg { color: #63c98a; }
+.oseba input { width: 100%; min-height: 44px; padding: 4px 12px; border: 0; border-radius: 10px; background: rgba(8, 6, 5, .5); box-shadow: inset 0 0 0 1px rgba(255, 240, 210, .16); color: var(--napis); font: 700 19px/1.2 'Alegreya Sans', sans-serif; user-select: text; } .oseba input::placeholder { color: var(--tih); font-weight: 500; opacity: 1; }
+.oseba .beri { display: block; margin-top: 4px; font-size: 34px; line-height: 1.05; color: #ffcb66; } .koraki.sest { grid-template-columns: repeat(6, 1fr); }
+/* na tablici in televiziji bereta od daleč */
+@media (orientation: portrait) and (min-width: 700px) { .pult.duo { --mini: min(27dvh, 44vw); } .pult.duo .podatki { font-size: 21px; padding: 16px 20px; } .pult.duo .podatki h2 { font-size: 28px !important; } }
+@media (orientation: landscape) and (min-width: 1000px) and (min-height: 700px) { .pult.duo { --mini: min(36vh, 21vw); } .pult.duo .podatki { font-size: 19px; padding: 14px 18px; } .pult.duo .podatki h2 { font-size: 24px !important; } }
+@media (min-width: 700px) and (min-height: 700px) { .pult.duo .mini { --os: 25px; } .pult.duo .mini .os { font-size: 19px; } }
+@media (min-width: 1600px) and (min-height: 850px) { .stage:has(.pult.duo) .zgoraj .igralca { zoom: 1.5; } .pult.duo .podatki { font-size: 25px; } .pult.duo .podatki h2 { font-size: 34px !important; } .pult.duo .mini { --os: 32px; } .pult.duo .mini .os { font-size: 25px; } }

@@ -492,9 +492,12 @@ export class ChessScene3D {
 
   private bottom = 0;
   /** dodaten prostor spodaj, kadar je odprta analiza */
-  public setBottom(px: number): void {
-    if (this.bottom === px) return;
+  private side = 0;
+  /** koliko prostora vzameta pult spodaj in mala tabla na levi */
+  public setBottom(px: number, left = 0): void {
+    if (this.bottom === px && this.side === left) return;
     this.bottom = px;
+    this.side = left;
     this.applyCameraPreset(this.camPreset, true);
   }
 
@@ -524,7 +527,7 @@ export class ChessScene3D {
     const pts: THREE.Vector3[] = [];
     for (const x of [-e, e]) for (const z of [-e, e]) pts.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.86, flat ? 0 : 1.75, z * 0.86));
     const low = h < 500;
-    const ins = tall ? { t: 88, r: 6, b: Math.max(150, this.bottom), l: 6 } : low ? { t: 56, r: 64, b: 6, l: 236 } : { t: 78, r: 20, b: Math.max(96, this.bottom), l: flat ? 20 : 170 };
+    const ins = tall ? { t: 88, r: 6, b: Math.max(150, this.bottom), l: 6 } : low ? { t: 56, r: 64, b: 6, l: Math.max(236, this.side) } : { t: 78, r: 20, b: Math.max(96, this.bottom), l: Math.max(flat ? 20 : 170, this.side) };
     const g = fitView(pts, new THREE.Vector3(0, 0.1, 0), dir, this.camera.fov, w, h, ins);
     this.camGoalPos.copy(g.pos);
     this.camGoalTarget.copy(g.look);

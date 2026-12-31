@@ -77,6 +77,9 @@ void main() {
     // ob bregu se gladina zlije s sliko jame
     vec3 o = normalize(vW - c);
     vec3 shore = texture2D(map, vec2(0.5 + atan(o.x, -o.z) / 6.2831853, 0.5 + asin(o.y) / 3.14159265)).rgb;
+    // svetla pika na bregu bi se po ravni gladini razvlekla v črto
+    float top = max(shore.r, max(shore.g, shore.b));
+    shore *= min(1.0, 0.22 / max(top, 1e-3));
     col = mix(col, shore, smoothstep(R - 3.4, R - 0.3, e));
   }
   gl_FragColor = vec4(col, 1.0);

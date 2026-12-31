@@ -55,6 +55,34 @@ function fft(re: Float64Array, im: Float64Array): void {
 }
 /** zvok -> logaritem moči v 40 pasovih, brez povprečja (mikrofon in soba se tako odštejeta) */
 export function features(x: Float32Array): { m: Float32Array; T: number } {
+  const { m, T } = bands(x);
+  for (let b = 0; b < NM; b++) {
+    let s = 0;
+    for (let t = 0; t < T; t++) s += m[b * T + t];
+    s /= T;
+    for (let t = 0; t < T; t++) m[b * T + t] = (m[b * T + t] - s) / 3;
+  }
+  return { m, T };
+}
+/** povprečna barva glasnejše polovice sličic */
+export function loudSpectrum(x: Float32Array): Float32Array {
+  const { m, T } = bands(x);
+  const e = Array.from({ length: T }, (_, t) => {
+    let s = 0;
+    for (let b = 0; b < NM; b++) s += m[b * T + t];
+    return s;
+  });
+  const cut = [...e].sort((a, b) => b - a)[Math.floor(T * 0.45)];
+  const o = new Float32Array(NM);
+  let n = 0;
+  for (let t = 0; t < T; t++) {
+    if (e[t] < cut) continue;
+    n++;
+    for (let b = 0; b < NM; b++) o[b] += m[b * T + t];
+  }
+  return o.map((v) => v / Math.max(1, n));
+}
+function bands(x: Float32Array): { m: Float32Array; T: number } {
   const T = Math.max(1, Math.floor((x.length - WIN) / HOP) + 1);
   const m = new Float32Array(NM * T);
   const re = new Float64Array(NF);
@@ -68,12 +96,6 @@ export function features(x: Float32Array): { m: Float32Array; T: number } {
       for (const [k, w] of BANK[b]) e += w * (re[k] * re[k] + im[k] * im[k]);
       m[b * T + t] = Math.log(e + 1e-5);
     }
-  }
-  for (let b = 0; b < NM; b++) {
-    let s = 0;
-    for (let t = 0; t < T; t++) s += m[b * T + t];
-    s /= T;
-    for (let t = 0; t < T; t++) m[b * T + t] = (m[b * T + t] - s) / 3;
   }
   return { m, T };
 }

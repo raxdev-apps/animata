@@ -6,6 +6,7 @@ import { firstUnbeaten, saveCfg } from '../../ui/ui';
 import { Gumb, Ikona, Izbira, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kamen';
 import type { Level } from './brain';
 import { GlasOkno, StikaloGlasu } from './glas/Glas';
+import { VDvoje } from './glas/VDvoje';
 import { CHESS_KEY, ChessConfig, KIND_NAME, loadChess, MODE_NAME, unfinished } from './config';
 
 const Studio = lazy(() => import('./studio/Studio'));
@@ -48,6 +49,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
   };
   const [meet, setMeet] = useState(false);
   const [talk, setTalk] = useState(false);
+  const [duo, setDuo] = useState(false);
   const rows = mode === 'magic' ? RUNES : STEPS[mode];
   return (
     <>
@@ -84,12 +86,13 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
           <div className="igraj">
             {old && <Gumb className="nadaljuj" onClick={() => onPlay(old.vs === 'friends', true)}>{old.vs === 'friends' ? L('Nadaljuj partijo v dvoje', 'Resume two-player game') : `${L('Nadaljuj partijo:', 'Resume:')} ${rivalShort(RIVALS.chess[old.lvl - 1], lang)}`}</Gumb>}
             <Gumb pri icon={<Swords size={29} />} onClick={() => go(false)}>{L('Igraj', 'Play')}</Gumb>
-            <Ikona label={L('V dvoje na tej napravi', 'Two players on this device')} onClick={() => go(true)}><Users size={31} /></Ikona>
+            <Ikona label={L('V dvoje na tej napravi', 'Two players on this device')} onClick={() => setDuo(true)}><Users size={31} /></Ikona>
           </div>
         </>
       )}
     </div>
     {meet && <Suspense fallback={null}><Studio lang={lang} side={cfg.side === 'w' ? 'w' : 'k'} onClose={() => setMeet(false)} /></Suspense>}
+    {duo && <VDvoje lang={lang} voice={!!cfg.voice} onVoice={(voice) => { set({ voice }); saveCfg(CHESS_KEY, { ...loadChess(), voice }); }} onPlay={() => go(true)} onClose={() => setDuo(false)} />}
     {talk && <GlasOkno lang={lang} onClose={() => setTalk(false)} />}
     </>
   );

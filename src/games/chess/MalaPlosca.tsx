@@ -148,6 +148,8 @@ export const MalaPlosca: React.FC<Props> = (p) => {
   };
   return (
     <Stone className="mini" r={9} seed={12} role="img" aria-label={p.label} onPointerDown={touch}>
+      <span className="os stevilke" aria-hidden="true">{Array.from('87654321', (_, i) => <i key={i}>{p.flip ? i + 1 : 8 - i}</i>)}</span>
+      <span className="os crke" aria-hidden="true">{Array.from('ABCDEFGH', (_, i) => <i key={i}>{'ABCDEFGH'[p.flip ? 7 - i : i]}</i>)}</span>
       <canvas ref={cv} />
     </Stone>
   );

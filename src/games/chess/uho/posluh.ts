@@ -4,6 +4,7 @@ import type { ChessMove } from '../chessEngine';
 import { BROWSER, EarState, IN_APP, note, Step } from '../glas/poslusaj';
 import mreza from './posluh.bin?url';
 import { Net, RATE } from './mreza';
+import { Print, print } from './odtis';
 import { Decoder, Found, spell } from './razvozlaj';
 
 /** Lastno uho igre: mikrofon -> kdaj govoriš -> mreža -> ukaz. Vse na napravi, brez interneta in brez stroškov. */
@@ -27,6 +28,9 @@ export class OwnEar {
   state: EarState = 'off';
   /** zadnji slišani glasovi, za učenje izgovorjave */
   raw = '';
+  /** ali ob vsakem ukazu izmeri tudi, čigav je glas */
+  prints = false;
+  voice: Print | null = null;
   onStep: (s: Step) => void = () => undefined;
   /** glasnost od 0 do 1, za prikaz */
   onLevel: (v: number) => void = () => undefined;
@@ -219,6 +223,7 @@ export class OwnEar {
     const { net, dec } = await loadBrain();
     if (this.dead || !this.wanted) return;
     const t0 = performance.now();
+    this.voice = this.prints ? print(x) : null;
     const p = net.run(x);
     const { legal, mode } = this.scope();
     const f = dec.find(p, this.lang, legal, mode);

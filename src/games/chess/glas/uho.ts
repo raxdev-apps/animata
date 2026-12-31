@@ -23,10 +23,12 @@ export const setEngine = (k: Kinds) => {
 export const canListen = (): boolean => canHear() || webListen();
 export const canWeb = webListen;
 export type AnyEar = Ear | OwnEar;
-export function makeEar(lang: Lang, onHeard: (texts: string[], final: boolean, unsure?: boolean) => void, onState: (s: EarState) => void, scope?: OwnEar['scope']): AnyEar {
-  if (engine() === 'web') return new Ear(lang, onHeard, onState);
+export function makeEar(lang: Lang, onHeard: (texts: string[], final: boolean, unsure?: boolean) => void, onState: (s: EarState) => void, scope?: OwnEar['scope'], duo = false): AnyEar {
+  // brskalnik zvoka ne pokaže, zato dva glasova loči le lastno uho
+  if (engine() === 'web' && !(duo && canHear())) return new Ear(lang, onHeard, onState);
   const e = new OwnEar(lang, onHeard, onState);
   if (scope) e.scope = scope;
+  e.prints = duo;
   return e;
 }
 /** Ob vklopu enkrat vpraša za mikrofon, da se to ne zgodi šele sredi partije. */
