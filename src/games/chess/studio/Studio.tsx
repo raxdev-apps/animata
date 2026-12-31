@@ -1,16 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Footprints, Mic, Swords, Volume2 } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Footprints, Swords, Volume2 } from 'lucide-react';
 import type { Lang } from '../../../engine/i18n';
 import { Snd } from '../../../engine/sound';
 import { Gumb, Ikona, Medaljon } from '../../../ui/kamen/Kamen';
 import { buzz, tap } from '../../../ui/ui';
 import type { Kind } from '../army';
 import { BIO } from '../pieceInfo';
-import { EAR_TEXT } from '../glas/Glas';
-import { read } from '../glas/govor';
 import { hush, say } from '../glas/povej';
-import type { EarState } from '../glas/poslusaj';
-import { AnyEar, canListen, makeEar } from '../glas/uho';
+import { useGlas, useUkazi } from '../glas/povsod';
 import { HIGH, Studio3D } from './Studio3D';
 
 const ORDER: Kind[] = ['k', 'q', 'r', 'b', 'n', 'p'];
@@ -53,12 +50,9 @@ export const Studio: React.FC<{ lang: Lang; side?: 'w' | 'k'; onClose: () => voi
   const info = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const st = useRef<Studio3D | null>(null);
-  const ear = useRef<AnyEar | null>(null);
   const [k, setK] = useState<Kind>('k');
   const [white, setWhite] = useState(side === 'w');
   const [busy, setBusy] = useState(true);
-  const [mic, setMic] = useState(false);
-  const [state, setState] = useState<EarState>('off');
   const first = useRef(true);
   const [tall, setTall] = useState(0);
 
@@ -124,17 +118,15 @@ export const Studio: React.FC<{ lang: Lang; side?: 'w' | 'k'; onClose: () => voi
   const step = (d: number) => go(ORDER[(ORDER.indexOf(k) + d + 6) % 6]);
   const goRef = useRef(go);
   goRef.current = go;
-  // figuro lahko tudi pokličeš
-  useEffect(() => {
-    if (!mic) return;
-    const e = makeEar(lang, (t) => {
-      const h = t.map((x) => read(x, lang)).find((x) => x.men.length);
-      if (h) goRef.current(h.men[0]);
-    }, setState, () => ({ legal: [], mode: 'men' }));
-    ear.current = e;
-    e.want(true);
-    return () => e.end();
-  }, [mic, lang]);
+  // figuro lahko tudi pokličeš po imenu ali ji ukažeš, naj hodi in udari
+  const glas = useGlas();
+  useUkazi(true, ['mk', 'mq', 'mr', 'mb', 'mn', 'mp', 'walk', 'hit', 'next', 'close'], (c) => {
+    if (c === 'walk') st.current?.walk();
+    else if (c === 'hit') st.current?.attack();
+    else if (c === 'next') step(1);
+    else if (c === 'close') onClose();
+    else goRef.current(c[1] as Kind);
+  });
   const b = BIO[k];
   const m = tall ? `${(tall * HIGH).toFixed(2).replace('.', i ? '.' : ',')} m` : '';
   return (
@@ -144,7 +136,6 @@ export const Studio: React.FC<{ lang: Lang; side?: 'w' | 'k'; onClose: () => voi
         <Ikona label={L('Nazaj', 'Back')} onClick={onClose}><ArrowLeft size={25} /></Ikona>
         <span style={{ flex: 1 }} />
         <Gumb aria-label={L('Barva figure', 'Piece colour')} onClick={() => setWhite(!white)}><i className={`barva ${white ? 'bela' : ''}`} />{white ? L('Bela', 'White') : L('Črna', 'Black')}</Gumb>
-        {canListen() && <Gumb className={`mik ${mic ? state : 'off'}`} icon={<Mic size={23} />} on={mic && state === 'on'} aria-label={L('Pokliči figuro po imenu', 'Call a piece by name')} title={L('Pokliči figuro po imenu', 'Call a piece by name')} onClick={() => (mic && state !== 'on' && state !== 'off' ? ear.current?.wake() : (setMic(!mic), setState('off')))} />}
       </div>
       <button type="button" className="listaj levo" aria-label={L('Prejšnja figura', 'Previous piece')} onClick={() => step(-1)}><ChevronLeft size={34} /></button>
       <button type="button" className="listaj desno" aria-label={L('Naslednja figura', 'Next piece')} onClick={() => step(1)}><ChevronRight size={34} /></button>
@@ -153,7 +144,7 @@ export const Studio: React.FC<{ lang: Lang; side?: 'w' | 'k'; onClose: () => voi
           <h1>{b.name[i]}</h1>
           <Ikona label={L('Poslušaj opis', 'Hear the description')} onClick={() => { Snd.init(); void say(lang, [k, `s${k}`, `b${k}`]); }}><Volume2 size={23} /></Ikona>
         </div>
-        <p>{mic && state !== 'off' ? (state === 'on' ? L('Poslušam. Povej ime figure.', 'Listening. Say the name of a piece.') : EAR_TEXT[state][i]) : LORE[k][i]}</p>
+        <p>{glas.on && glas.state === 'on' && first.current ? L('Poslušam. Povej ime figure, »hodi« ali »udari«.', 'Listening. Say a piece, “walk” or “strike”.') : LORE[k][i]}</p>
         <div className="podatki-f">
           <Gibanje k={k} label={b.move[i]} />
           <dl>

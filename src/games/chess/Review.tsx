@@ -1,3 +1,4 @@
+import { useUkazi } from './glas/povsod';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Lang } from '../../engine/i18n';
@@ -90,6 +91,7 @@ export const Review: React.FC<Props> = ({ lang, states, uci, me, flip, scene, on
   const go = (n: number) => {
     setI(Math.max(0, Math.min(states.length - 1, n)));
   };
+  useUkazi(true, ['next', 'close', 'home'], (c) => (c === 'next' ? go(i + 1) : onClose()));
   const white = done ? ev[i].w : 50;
   /** na potezi je bil igralec, zato lahko od tu poskusi drugače */
   const mineNow = !!u && (!me || isW(states[i].b[f]) === (me === 'w'));

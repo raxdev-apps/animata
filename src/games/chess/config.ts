@@ -19,6 +19,8 @@ export interface ChessConfig {
   info: boolean;
   /** mala šahovnica ob 3D pogledu */
   mini: boolean;
+  /** dva igralca za istim zaslonom: k tistemu na potezi se obrne mala šahovnica, obe ali nobena */
+  turn?: 'map' | 'both' | 'off';
   /** igra posluša glasovne ukaze */
   voice: boolean;
   /** nasprotnik svojo potezo pove na glas; privzeto je tiho */

@@ -4,3 +4,6 @@ glas-en.mp3: model en_US-ljspeech-high, zbirka LJ Speech, javna last, https://ke
 
 Prepoznavalnik govora (uho/posluh.bin) je lastna mreža, naučena samo na računalniško sestavljenem govoru. Glasovi Piper, uporabljeni pri učenju:
 LibriTTS-R (CC BY 4.0), VCTK (CC BY 4.0), ARTUR (CC BY 4.0), Sharvard (CC BY 3.0), LJ Speech (javna last), češki, slovaški, poljski in romunski glasovi NabuCasa/OHF in MC Speech (CC0), italijanski glas Paola (https://huggingface.co/datasets/paolapersico1/Voice-Dataset-Italian).
+
+checkmate.mp3: program Piper, model en_GB-vctk-medium (govorec p294), zbirka VCTK, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, https://datashare.ed.ac.uk/handle/10283/3443. Glas je znižan in postavljen v odmev dvorane.
+Glasba, koraki, drsenje kamna, udarci in konjsko rezgetanje so lastna sinteza, brez tujih posnetkov.

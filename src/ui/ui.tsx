@@ -152,6 +152,9 @@ export interface EndInfo {
   text: string;
   reward: MatchReward;
   stats?: [string, string | number][];
+  /** dosežki, osvojeni s to partijo, in naslednji cilj */
+  goals?: { id: string; sl: string; en: string }[];
+  next?: { sl: string; en: string; now: number; need: number };
 }
 
 /** Konec partije: izid, nagrada in ena jasna naslednja poteza. */

@@ -5,6 +5,12 @@ import { ClubProfile, Progress } from './engine/progression';
 import { initRxShop, openRxShop, rxMatch, rxReady } from './engine/rxShop';
 import { initRxCloudBridge } from './engine/rxCloud';
 import { Snd } from './engine/sound';
+import { Glasba } from './engine/glasba';
+import { NAME } from './engine/ime';
+import napis from './ui/vstop/napis.svg?raw';
+import { MikPovsod } from './games/chess/glas/MikPovsod';
+import { Povsod, useUkazi } from './games/chess/glas/povsod';
+import { Vstop } from './ui/vstop/Vstop';
 import { MODE_NAME } from './games/chess/config';
 import { Mode, NacinStran } from './games/chess/NacinStran';
 import { buzz, tap } from './ui/ui';
@@ -43,6 +49,10 @@ export default function App() {
   });
   const sl = lang === 'sl';
   const L = (a: string, b: string) => (sl ? a : b);
+  /** začetni zaslon: spi, budna ali že v igri */
+  const [gate, setGate] = useState(true);
+  const [woke, setWoke] = useState(false);
+  const [music, setMusic] = useState(() => Glasba.on);
   const [page, setPage] = useState<Mode | null>(null);
   const [playing, setPlaying] = useState<Play | null>(null);
   const [friends, setFriends] = useState(false);
@@ -74,8 +84,18 @@ export default function App() {
     };
   }, []);
 
+  useUkazi(!gate && !page && !playing && !settings && !meet, ['plain', 'magic', 'army', 'pieces', 'puzzles', 'settings', ...(shopOn ? (['shop'] as const) : [])], (c) => {
+    if (c === 'plain' || c === 'magic' || c === 'army') setPage(c);
+    else if (c === 'pieces') setMeet(true);
+    else if (c === 'puzzles') start('puzzles');
+    else if (c === 'settings') setSettings(true);
+    else openRxShop();
+  });
+  useUkazi(settings, ['close', 'home'], () => setSettings(false));
+
   useEffect(() => {
     document.documentElement.lang = lang;
+    Povsod.setLang(lang);
   }, [lang]);
 
   const start = (what: Play, withFriends = false, old = false) => {
@@ -89,6 +109,7 @@ export default function App() {
   };
   const back = useCallback(() => {
     setPlaying(null);
+    Glasba.level(0.55);
     setPage(null);
     setSnd(Snd.isEnabled());
     setProfile(Progress.getProfile());
@@ -118,10 +139,10 @@ export default function App() {
       )}
 
       {/* ostane v strani tudi med igro, da je v njej vedno isti gumb RX Portala */}
-      <main className="domov kamen" style={{ ...back1, ...(playing ? { display: 'none' } : {}) }} inert={!!page}>
+      <main className="domov kamen" style={{ ...back1, ...(playing ? { display: 'none' } : {}) }} inert={!!page || gate}>
         <div>
           <div className="vrh">
-            <Stone as="div" look="btn" className="gumb znak" r={10}><Crown size={22} /><span>Rakagame</span></Stone>
+            <button type="button" className="znak-napis" aria-label={L(`${NAME}, začetni zaslon`, `${NAME}, start screen`)} onClick={() => { tap(); setGate(true); }} dangerouslySetInnerHTML={{ __html: napis }} />
             {shopOn && <Ikona label={L('Trgovina in menjalnica', 'Shop and exchange')} onClick={openRxShop}><Gem size={23} /></Ikona>}
             <Ikona label={L('Nastavitve', 'Settings')} onClick={() => setSettings(true)}><Settings size={23} /></Ikona>
             <div data-rx-slot="" />
@@ -157,6 +178,8 @@ export default function App() {
         </div>
       )}
 
+      {gate && !playing && <Vstop lang={lang} awake={woke} onAwake={() => setWoke(true)} onPlay={() => { Snd.select(); Glasba.level(0.55); setGate(false); Povsod.unlock(); }} />}
+
       {meet && <Suspense fallback={null}><Studio lang={lang} onClose={() => setMeet(false)} /></Suspense>}
 
       {settings && (
@@ -168,6 +191,7 @@ export default function App() {
             </div>
             <Izbira label="Jezik / Language" value={lang} options={[['sl', 'Slovensko'], ['en', 'English']]} onChange={chooseLang} />
             <Stikalo title={L('Zvok in tresenje', 'Sound and vibration')} on={snd} onChange={(v) => { Snd.setEnabled(v); setSnd(v); }} />
+            <Stikalo title={L('Glasba v jami', 'Cave music')} on={music} onChange={(v) => { Glasba.setOn(v); setMusic(v); }} />
             <div className="stevila">
               <div data-pit="9"><b>{profile.chessRating ?? 600}</b><span>{L('rejting', 'rating')}</span></div>
               <div data-pit="9"><b>{profile.gamesWon}</b><span>{L('zmag', 'wins')}</span></div>
@@ -179,6 +203,7 @@ export default function App() {
         </div>
       )}
 
+      {playing !== 'darts' && <MikPovsod lang={lang} quiet={playing === 'chess'} />}
       {note && <div role="status" className="note">{note}</div>}
     </div>
   );

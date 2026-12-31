@@ -12,6 +12,7 @@ import { adapt } from '../uho/razvozlaj';
 import { EAR_TEXT } from './Glas';
 import { LESSONS, read, squareName } from './govor';
 import { apart, Duo, known, loadDuo, PHRASES, saveDuo } from './igralca';
+import { useGost, useUkazi } from './povsod';
 import { loadVoice } from './povej';
 import type { EarState } from './poslusaj';
 
@@ -63,6 +64,8 @@ export const VDvoje: React.FC<{ lang: Lang; voice: boolean; onVoice: (v: boolean
     setStep('done');
   };
   const live = step === 'talk';
+  useGost(step !== 'list');
+  useUkazi(step === 'list', ['play', 'close'], (c) => (c === 'play' ? onPlay() : onClose()));
   useEffect(() => {
     if (!live) return;
     const e = new OwnEar(lang, (t, f) => hear.current(t, f), setState);

@@ -135,6 +135,24 @@ export class Decoder {
     return [...best].map(([text, score]) => ({ text, score })).sort((a, b) => b.score - a.score).slice(0, 12);
   }
 
+  private lists = new Map<string, Tree>();
+  /** ukazi v menijih: seznam besed namesto šahovskih potez */
+  pick(x: Probs, words: Entry[]): Found[] {
+    const key = words.map((w) => w[0] + w[1]).join();
+    let t = this.lists.get(key);
+    if (!t) this.lists.set(key, (t = this.tree(words)));
+    const { p, T, V } = x;
+    let free = 0;
+    const quiet = new Float32Array(T + 1);
+    for (let i = 0; i < T; i++) {
+      let m = -Infinity;
+      for (let v = 0; v < V; v++) m = Math.max(m, p[i * V + v]);
+      free += m;
+      quiet[i + 1] = quiet[i] + p[i * V];
+    }
+    return [...this.run(t, x, quiet).last].map(([text, v]) => ({ text, score: v - free })).sort((a, b) => b.score - a.score);
+  }
+
   /** Viterbi po drevesu. start[t]: ocena vsega, kar je bilo pred sličico t. */
   private run(tree: Tree, { p, T, V }: Probs, start: Float32Array, all = false): { last: Map<string, number>; series: Map<string, Float32Array> } {
     const { tok, par, same, ends, labels } = tree;

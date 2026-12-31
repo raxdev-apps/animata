@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useGost } from './povsod';
 import { Mic, MicOff, X } from 'lucide-react';
 import type { Lang } from '../../../engine/i18n';
 import { Gumb, Ikona, Izbira, Okno, Stikalo } from '../../../ui/kamen/Kamen';
@@ -64,6 +65,7 @@ const LINK = import.meta.env.VITE_TEST ? 'https://claude.ai/artifact/UcGb1ECPGpy
 export const GlasOkno: React.FC<{ lang: Lang; onClose: () => void }> = ({ lang, onClose }) => {
   const i = lang === 'sl' ? 0 : 1;
   const L = (a: string, b: string) => (i ? b : a);
+  useGost();
   const [state, setState] = useState<EarState>('off');
   const [step, setStep] = useState<Step>(0);
   const [heard, setHeard] = useState('');

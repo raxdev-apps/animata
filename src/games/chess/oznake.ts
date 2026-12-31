@@ -68,7 +68,7 @@ function carve(): Record<'col' | 'nor' | 'glow', HTMLCanvasElement> {
   return { col: canvas(col), nor: canvas(nor), glow: canvas(glow) };
 }
 
-function layout(mid: number, y: number, flip: boolean): THREE.BufferGeometry {
+function layout(mid: number, y: number, flip: boolean, digits: boolean): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const nor: number[] = [];
@@ -87,8 +87,8 @@ function layout(mid: number, y: number, flip: boolean): THREE.BufferGeometry {
   };
   for (let i = 0; i < 8; i++)
     for (const s of [-1, 1]) {
-      put(i, i - 3.5, s * mid);
-      put(i + 8, s * mid, 3.5 - i);
+      if (digits) put(i + 8, s * mid, 3.5 - i);
+      else put(i, i - 3.5, s * mid);
     }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -98,17 +98,20 @@ function layout(mid: number, y: number, flip: boolean): THREE.BufferGeometry {
 }
 
 /** mid: razdalja sredine roba od središča plošče, y: vrh kamna */
-export function carvedSigns(mid: number, y: number): { group: THREE.Group; face: (flip: boolean) => void } {
+export function carvedSigns(mid: number, y: number): { group: THREE.Group; face: (flip: boolean) => void; digits: (on: boolean) => void } {
   const group = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.34, metalness: 0.35, emissive: 0xffffff, emissiveIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const sides = [false, true].map((f) => {
-    const m = new THREE.Mesh(layout(mid, y + 0.002, f), mat);
+  let turned = false;
+  let full = true;
+  const sides = [false, true].flatMap((f) => [false, true].map((d) => {
+    const m = new THREE.Mesh(layout(mid, y + 0.002, f, d), mat);
     m.receiveShadow = true;
     m.renderOrder = 1;
-    m.visible = !f;
     group.add(m);
     return m;
-  });
+  }));
+  const show = () => sides.forEach((m, i) => (m.visible = i > 1 === turned && (full || i % 2 === 0)));
+  show();
   group.visible = false;
   const font = document.fonts?.load(`900 ${CELL}px Cinzel`, 'A1') ?? Promise.resolve([]);
   void Promise.race([font, new Promise((ok) => setTimeout(ok, 2500))]).catch(() => 0).then(() => {
@@ -125,5 +128,15 @@ export function carvedSigns(mid: number, y: number): { group: THREE.Group; face:
     mat.needsUpdate = true;
     group.visible = true;
   });
-  return { group, face: (flip) => sides.forEach((m, i) => (m.visible = flip === !!i)) };
+  return {
+    group,
+    face: (flip) => {
+      turned = flip;
+      show();
+    },
+    digits: (on) => {
+      full = on;
+      show();
+    },
+  };
 }

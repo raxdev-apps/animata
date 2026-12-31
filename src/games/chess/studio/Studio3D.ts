@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createStudioRenderer, isSoftwareGl, scheduleNextFrame, StudioContext } from '../../../engine/threeUtils';
+import { stoneSounds } from '../zvoki';
 import { Snd } from '../../../engine/sound';
 import type { Lang } from '../../../engine/i18n';
 import { Army, Figure, Kind, loadArmy, partOf, photo } from '../army';
@@ -94,6 +95,7 @@ export class Studio3D {
   public onBusy: (b: boolean) => void = () => undefined;
 
   constructor(private box: HTMLElement, private lang: Lang) {
+    stoneSounds();
     this.ctx = createStudioRenderer(box, 0x050b14, 0);
     const { scene, renderer } = this.ctx;
     renderer.localClippingEnabled = true;

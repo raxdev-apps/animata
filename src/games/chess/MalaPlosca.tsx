@@ -35,6 +35,7 @@ interface Props {
 export const MalaPlosca: React.FC<Props> = (p) => {
   const cv = useRef<HTMLCanvasElement>(null);
   const live = useRef(p);
+  const side = useRef(p.flip);
   live.current = p;
 
   const draw = () => {
@@ -52,7 +53,7 @@ export const MalaPlosca: React.FC<Props> = (p) => {
     };
     for (let sq = 0; sq < 64; sq++) {
       const [a, b] = at(sq);
-      x.fillStyle = ((sq & 7) + (sq >> 3)) % 2 ? '#b59d76' : '#2c2723';
+      x.fillStyle = ((sq & 7) + (sq >> 3)) % 2 ? '#dcc69c' : '#6b543f';
       x.fillRect(a, b, q, q);
     }
     if (grain.naturalWidth) {
@@ -113,6 +114,13 @@ export const MalaPlosca: React.FC<Props> = (p) => {
     }
   };
   useEffect(draw);
+  // tabla se zavrti k tistemu, ki je na potezi
+  useEffect(() => {
+    if (side.current === p.flip) return;
+    side.current = p.flip;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    cv.current?.animate([{ transform: 'rotate(180deg)' }, { transform: 'rotate(0)' }], { duration: 480, easing: 'cubic-bezier(.3, 0, .2, 1)' });
+  }, [p.flip]);
   useEffect(() => {
     const o = new ResizeObserver(draw);
     o.observe(cv.current!);

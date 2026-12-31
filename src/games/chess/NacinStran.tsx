@@ -6,6 +6,7 @@ import { firstUnbeaten, saveCfg } from '../../ui/ui';
 import { Gumb, Ikona, Izbira, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kamen';
 import type { Level } from './brain';
 import { GlasOkno, StikaloGlasu } from './glas/Glas';
+import { Povsod, useGlas, useUkazi } from './glas/povsod';
 import { VDvoje } from './glas/VDvoje';
 import { CHESS_KEY, ChessConfig, KIND_NAME, loadChess, MODE_NAME, unfinished } from './config';
 
@@ -50,6 +51,16 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
   const [meet, setMeet] = useState(false);
   const [talk, setTalk] = useState(false);
   const [duo, setDuo] = useState(false);
+  const glas = useGlas().on;
+  if (!!cfg.voice !== glas) set({ voice: glas });
+  const free = !meet && !talk && !duo;
+  useUkazi(free, mode === 'army' ? ['close', 'home'] : ['play', ...(old ? (['resume'] as const) : []), 'duo', 'pieces', 'close'], (c) => {
+    if (c === 'play') go(false);
+    else if (c === 'resume' && old) onPlay(old.vs === 'friends', true);
+    else if (c === 'duo') setDuo(true);
+    else if (c === 'pieces') setMeet(true);
+    else onBack();
+  });
   const rows = mode === 'magic' ? RUNES : STEPS[mode];
   return (
     <>
@@ -80,7 +91,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
             {cfg.kind === 'clock' && <Izbira label={L('Minute', 'Minutes')} value={cfg.mins} options={[[3, '3 min'], [5, '5 min'], [10, '10 min']]} onChange={(mins) => set({ mins })} />}
             <Izbira label={L('Tvoje figure', 'Your pieces')} value={cfg.side} options={[['w', L('Bele', 'White')], ['b', L('Črne', 'Black')]]} onChange={(side) => set({ side })} />
             <Stikalo title={L('Filmski dvoboji', 'Cinematic duels')} text={L('kamera se spusti k udarcu', 'the camera drops in on each strike')} on={cfg.film !== false} onChange={(film) => set({ film })} />
-            <StikaloGlasu lang={lang} on={!!cfg.voice} onChange={(voice) => { set({ voice }); saveCfg(CHESS_KEY, { ...loadChess(), voice }); }} />
+            <StikaloGlasu lang={lang} on={!!cfg.voice} ask={false} onChange={(v) => Povsod.set(v)} />
             <Gumb icon={<Mic size={20} />} onClick={() => setTalk(true)}>{L('Preizkusi glas', 'Test your voice')}</Gumb>
           </Stone>
           <div className="igraj">
@@ -92,7 +103,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
       )}
     </div>
     {meet && <Suspense fallback={null}><Studio lang={lang} side={cfg.side === 'w' ? 'w' : 'k'} onClose={() => setMeet(false)} /></Suspense>}
-    {duo && <VDvoje lang={lang} voice={!!cfg.voice} onVoice={(voice) => { set({ voice }); saveCfg(CHESS_KEY, { ...loadChess(), voice }); }} onPlay={() => go(true)} onClose={() => setDuo(false)} />}
+    {duo && <VDvoje lang={lang} voice={!!cfg.voice} onVoice={(v) => Povsod.set(v)} onPlay={() => go(true)} onClose={() => setDuo(false)} />}
     {talk && <GlasOkno lang={lang} onClose={() => setTalk(false)} />}
     </>
   );

@@ -4,7 +4,7 @@ import enIdx from '../assets/glas-en.json';
 import enMp3 from '../assets/glas-en.mp3?url';
 import slIdx from '../assets/glas-sl.json';
 import slMp3 from '../assets/glas-sl.mp3?url';
-import { bytes } from '../army';
+import { bytes } from '../../../engine/bytes';
 
 /** Igra govori: posnetki besed in polj, sestavljeni v stavek. Enako na vsaki napravi, brez glasov brskalnika. */
 const SET: Record<Lang, { url: string; at: Record<string, number[]> }> = { sl: { url: slMp3, at: slIdx }, en: { url: enMp3, at: enIdx } };

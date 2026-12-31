@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { bytes } from '../../engine/bytes';
 import bin from './assets/vojska.bin?url';
 import marmor from './assets/marmor.webp';
 import marmorNor from './assets/marmor-nor.webp';
@@ -41,12 +42,6 @@ export function photo(url: string, srgb = true, repeat = 0): THREE.Texture {
     t.repeat.set(repeat, repeat);
   }
   return t;
-}
-
-/** V enodatotečni različici so podatki že v kodi. */
-export async function bytes(url: string): Promise<ArrayBuffer> {
-  if (!url.startsWith('data:')) return (await fetch(url)).arrayBuffer();
-  return Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)).buffer;
 }
 
 export class Army {

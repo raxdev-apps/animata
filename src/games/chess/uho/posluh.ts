@@ -1,8 +1,9 @@
 import type { Lang } from '../../../engine/i18n';
-import { bytes } from '../army';
+import { bytes } from '../../../engine/bytes';
 import type { ChessMove } from '../chessEngine';
 import { BROWSER, EarState, IN_APP, note, Step } from '../glas/poslusaj';
 import mreza from './posluh.bin?url';
+import { Cmd, lexicon } from '../glas/ukazi';
 import { Net, RATE } from './mreza';
 import { Print, print } from './odtis';
 import { Decoder, Found, spell } from './razvozlaj';
@@ -23,6 +24,10 @@ const FRAME = 320; // 20 ms
 /** pod SURE raje vpraša, pod DEAF pravi, da ni razumel */
 export const SURE = -0.55;
 export const DEAF = -1.0;
+/** besede v menijih: na zaslonu jih je malo in nobena ničesar ne pokvari, zato sme biti ujemanje ohlapnejše */
+export const WORD = -1.4;
+/** mikrofon po koncu enega zaslona še trenutek počaka naslednjega, da brskalnik ne sprašuje znova */
+let spare: { s: MediaStream; id: number } | null = null;
 
 export class OwnEar {
   state: EarState = 'off';
@@ -35,7 +40,10 @@ export class OwnEar {
   /** glasnost od 0 do 1, za prikaz */
   onLevel: (v: number) => void = () => undefined;
   /** kaj je zdaj mogoče reči */
-  scope: () => { legal: ChessMove[]; mode: 'all' | 'men' } = () => ({ legal: [], mode: 'all' });
+  scope: () => { legal: ChessMove[]; mode: 'all' | 'men' | 'none' } = () => ({ legal: [], mode: 'all' });
+  /** ukazi zaslona, ki veljajo zraven potez (ali namesto njih, če je mode 'none') */
+  words: () => Cmd[] = () => [];
+  onWord: (c: Cmd) => void = () => undefined;
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
   private nodes: AudioNode[] = [];
@@ -75,7 +83,21 @@ export class OwnEar {
     this.wanted = false;
     this.nodes.forEach((n) => n.disconnect());
     this.nodes = [];
-    this.stream?.getTracks().forEach((t) => t.stop());
+    const s = this.stream;
+    if (s) {
+      s.getAudioTracks()[0].onended = null;
+      if (spare) {
+        clearTimeout(spare.id);
+        if (spare.s !== s) spare.s.getTracks().forEach((t) => t.stop());
+      }
+      spare = {
+        s,
+        id: window.setTimeout(() => {
+          s.getTracks().forEach((t) => t.stop());
+          spare = null;
+        }, 2500),
+      };
+    }
     this.stream = null;
     void this.ctx?.close().catch(() => undefined);
     this.ctx = null;
@@ -100,7 +122,12 @@ export class OwnEar {
     this.opening = true;
     void loadBrain();
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+      const kept = spare && spare.s.active && spare.s.getAudioTracks()[0]?.readyState === 'live' ? spare : null;
+      if (kept) {
+        clearTimeout(kept.id);
+        spare = null;
+      }
+      const s = kept?.s ?? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
       if (this.dead) return s.getTracks().forEach((t) => t.stop());
       this.stream = s;
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -226,9 +253,18 @@ export class OwnEar {
     this.voice = this.prints ? print(x) : null;
     const p = net.run(x);
     const { legal, mode } = this.scope();
-    const f = dec.find(p, this.lang, legal, mode);
     const raw = spell(p, net.tok);
     this.raw = raw;
+    const cmds = this.words();
+    const w = cmds.length ? dec.pick(p, lexicon(cmds, this.lang)) : [];
+    const sure = !!w.length && w[0].score / Math.max(8, raw.length) > WORD && w[0].score - (w[1]?.score ?? -99) > 3;
+    const f = mode === 'none' ? [] : dec.find(p, this.lang, legal, mode);
+    if (cmds.length) note(`${raw} = ${w.slice(0, 2).map((q) => `[${q.text}] ${q.score.toFixed(1)}`).join(' / ')}`);
+    if (sure && (!f.length || w[0].score > f[0].score + 2)) {
+      this.onStep(4);
+      return this.onWord(w[0].text as Cmd);
+    }
+    if (mode === 'none') return;
     const rel = rate(f, raw);
     note(`${raw} = ${f.slice(0, 3).map((q) => `${q.text} ${q.score.toFixed(1)}`).join(' / ')} (${rel.toFixed(2)}, ${Math.round(performance.now() - t0)} ms)`);
     if (rel < DEAF) return this.onHeard([], true);

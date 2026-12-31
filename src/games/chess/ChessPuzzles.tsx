@@ -6,11 +6,15 @@ import { MatchReward, Progress } from '../../engine/progression';
 import { Snd } from '../../engine/sound';
 import { buzz, loadCfg, saveCfg, tap } from '../../ui/ui';
 import { Gumb, Ikona, Medaljon, Naslov, Okno, Stone } from '../../ui/kamen/Kamen';
-import { applyMove, ChessMove, ChessState, inCheck, isW, kingSq, legalMoves } from './chessEngine';
+import { applyMove, ChessMove, ChessState, inCheck, isW, legalMoves } from './chessEngine';
 import { ChessCamPreset, ChessScene3D } from './ChessScene3D';
 import { engine } from './engineClient';
 import { fromFen, MATE } from './fastEngine';
 import { loadChess } from './config';
+import { understand } from './glas/govor';
+import { useUkazi } from './glas/povsod';
+import { killer } from './mat';
+import { sayMate } from './zvoki';
 import { MalaPlosca } from './MalaPlosca';
 import { BIO, factsOf, movesOf, PieceInfo } from './pieceInfo';
 import { DAILY, PUZZLES } from './puzzles';
@@ -100,15 +104,21 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
   const solved = () => {
     const stars = live.current.helped > 1 ? 1 : live.current.errs + live.current.helped === 0 ? 3 : live.current.errs + live.current.helped === 1 ? 2 : 1;
     const reward = daily ? Progress.recordDaily() : Progress.recordTrick(pid(idx), stars);
-    scene.current?.toppleKing(kingSq(s.current.b, s.current.t === 'w'));
-    Snd.gong();
+    sayMate();
     buzz([30, 50, 30, 50, 90]);
     const my = token.current;
-    window.setTimeout(() => {
+    const hit = killer(s.current, last.current);
+    const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+    void (async () => {
+      await wait(1500);
+      if (my !== token.current) return;
+      if (hit) await new Promise<void>((ok) => scene.current?.assault(s.current, hit, ok));
+      await wait(1100);
       if (my !== token.current) return;
       Snd.fanfare();
+      scene.current?.wide();
       setWin({ stars, reward });
-    }, 1300);
+    })();
   };
 
   const wrong = (back: ChessState, backLast: ChessMove | null, text: string) => {
@@ -197,6 +207,17 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     }
     marks();
   };
+  useUkazi(!win && !grid, ['close', 'home', 'puzzles'], (k) => (k === 'puzzles' ? setGrid(true) : onHome()), () => (busy.current || promo ? null : legalMoves(s.current)), (texts, unsure) => {
+    if (busy.current || promo) return;
+    const a = texts.length ? understand(texts, { s: s.current, legal: legalMoves(s.current) }, lang) : ({ do: 'what' } as const);
+    if (a.do === 'cmd' && a.cmd === 'hint') return void askHint();
+    if (a.do === 'promo') return setPromo(a.moves);
+    if (a.do === 'play' && !unsure) return void play(a.move);
+    Snd.foul();
+    setNote(a.do === 'no' && !unsure ? L('Ta poteza ni mogoča.', 'That move is not possible.') : a.do === 'none' ? '' : L('Povej še enkrat, na primer: trdnjava na E8.', 'Say it again, for example: rook to E8.'));
+  });
+  useUkazi(grid, ['close', 'home'], (k) => (k === 'home' ? onHome() : setGrid(false)));
+  useUkazi(!!win, ['next', 'again', 'home', 'close'], (k) => (k === 'next' ? next() : k === 'again' ? load(idx) : onHome()));
   const clickRef = useRef(click);
   clickRef.current = click;
 
@@ -219,13 +240,14 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const mini = map && view !== 'overhead';
   useEffect(() => {
-    const fit = () => dock.current && scene.current?.setBottom(window.innerWidth > window.innerHeight ? 0 : dock.current.offsetHeight + 6);
+    const fit = () => dock.current && scene.current?.setBottom(window.innerWidth > window.innerHeight ? 0 : dock.current.offsetHeight + 6, 0, mini && window.innerWidth <= window.innerHeight);
     const o = new ResizeObserver(fit);
     if (dock.current) o.observe(dock.current);
     fit();
     return () => o.disconnect();
-  }, [win]);
+  }, [win, mini]);
 
   /** Prvi namig pokaže figuro, drugi potezo. */
   const askHint = async () => {
@@ -255,7 +277,6 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
 
   const card = who >= 0 && info ? factsOf(s.current, who) : null;
 
-  const mini = map && view !== 'overhead';
   const own = who >= 0 && isW(s.current.b[who]) === (s.current.t === 'w');
   const foe = who >= 0 && !own;
 

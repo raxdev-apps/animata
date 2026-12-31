@@ -7,6 +7,7 @@ import { Army, Figure, Kind, loadArmy, partOf } from './army';
 import { buildCavern, caveLight, Cavern, RIM, WATER } from './cavern';
 import { carvedSigns } from './oznake';
 import { flinch, GAIT, restPose, settle, Stage, strike, stride, duck, vault } from './choreo';
+import { stoneSounds } from './zvoki';
 import { ChessMove, ChessState, inCheck, isW, kingSq, ROOKHOP } from './chessEngine';
 import { drawPiece } from './pieceArt';
 
@@ -50,6 +51,7 @@ interface Puff {
 }
 
 const TMP = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
 const TMP2 = new THREE.Vector3();
 const CRUMB = new THREE.DodecahedronGeometry(1, 0);
 function softDot(): THREE.CanvasTexture {
@@ -123,6 +125,7 @@ export class ChessScene3D {
   private pointerDownPos = { x: 0, y: 0 };
 
   constructor(private container: HTMLElement, onSquareClick: (sq: number) => void) {
+    stoneSounds();
     this.onSquareClick = onSquareClick;
     this.studio = createStudioRenderer(container, 0x0d0a09, 0);
     const { scene, renderer } = this.studio;
@@ -256,8 +259,9 @@ export class ChessScene3D {
   ): void {
     if (this.flip !== flip) {
       this.flip = flip;
-      // brez prehoda: kamera pri pogledu od zgoraj ne more čez navpičnico
+      // brez prehoda: kamera pri pogledu od zgoraj ne more čez navpičnico, sicer obkroži šahovnico
       this.applyCameraPreset(this.camPreset, false);
+      if (this.orbit && !this.flat && this.last) this.swing = Math.PI;
     }
 
     this.last = state;
@@ -384,6 +388,30 @@ export class ChessScene3D {
     if (mesh && !this.flat) this.toppled = { mesh, t: 0, dir: Math.random() < 0.5 ? 1 : -1 };
   }
 
+  private finale = false;
+  /** Šah mat: figura, ki drži kralja na muhi, stopi do njega in ga razbije. Na šahovnici se položaj ne spremeni. */
+  public assault(state: ChessState, move: ChessMove, onDone: () => void): void {
+    const pace = this.pace;
+    this.pace = 1;
+    this.finale = true;
+    this.dropped = -1;
+    if (!this.flat && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      // kamera se približa kralju
+      const [x, z] = this.sqWorld(move.t);
+      this.camGoalPos.lerp(TMP.set(x, 0.6, z), 0.4);
+      this.camGoalTarget.lerp(TMP.set(x, 0.5, z), 0.92);
+      this.camTransitioning = true;
+    }
+    this.animateMove(state, { ...move, ep: undefined, castle: undefined, promo: undefined }, () => {
+      this.pace = pace;
+      this.finale = false;
+      onDone();
+    });
+  }
+  public wide(): void {
+    this.applyCameraPreset(this.camPreset, true);
+  }
+
   /** 1 = običajno, manj = hitreje (igra na uro) */
   public pace = 1;
   public animateMove(_state: ChessState, move: ChessMove, onDone: (m: ChessMove) => void): void {
@@ -454,7 +482,8 @@ export class ChessScene3D {
     if (this.flat || !this.army) {
       this.stageFx.flash(x, 0.08, z, 0xffc46a, 3.4);
       this.shake = 0.12;
-      Snd.chessSmash();
+      if (this.finale) Snd.kingFalls();
+      else Snd.chessSmash();
       return;
     }
     const v = victim as Figure;
@@ -486,17 +515,31 @@ export class ChessScene3D {
     this.shake = 0.42 * force;
     this.hitstop = 0.06;
     this.slow = this.pace < 1 ? 0 : 0.55;
-    Snd.chessSmash();
+    if (this.finale) {
+      this.stageFx.flash(x, 0.08, z, 0xffc46a, 9);
+      this.stageFx.flash(x, 0.5, z, 0xffe6ae, 5);
+      this.stageFx.dust(x, z, 34, 2.6);
+      this.shake = 0.95;
+      this.hitstop = 0.14;
+      this.slow = 1.3;
+      Snd.kingFalls();
+    } else Snd.chessSmash();
     Snd.rubble();
   }
 
   private bottom = 0;
+  /** ob menjavi igralca kamera obkroži šahovnico (dva igralca, en zaslon) */
+  public orbit = false;
+  private swing = 0;
+  /** pokončni telefon z malo šahovnico: številke so na njej, zato gre velika čisto do roba zaslona */
+  private close = false;
   /** dodaten prostor spodaj, kadar je odprta analiza */
   private side = 0;
   /** koliko prostora vzameta pult spodaj in mala tabla na levi */
-  public setBottom(px: number, left = 0): void {
-    if (this.bottom === px && this.side === left) return;
+  public setBottom(px: number, left = 0, close = false): void {
+    if (this.bottom === px && this.side === left && this.close === close) return;
     this.bottom = px;
+    this.close = close;
     this.side = left;
     this.applyCameraPreset(this.camPreset, true);
   }
@@ -519,15 +562,18 @@ export class ChessScene3D {
     const tall = h > w;
     const dir =
       preset === 'classic'
-        ? new THREE.Vector3(0, tall ? 1.12 : 0.86, (tall ? 1 : 1.1) * sign)
+        ? new THREE.Vector3(0, tall ? (this.close ? 1.24 : 1.12) : 0.86, (tall ? 1 : 1.1) * sign)
         : preset === 'overhead'
         ? new THREE.Vector3(0, 1, 0.012 * sign)
         : new THREE.Vector3(0.62 * sign, tall ? 0.95 : 0.66, 0.8 * sign);
     const e = RIM.out; // z vklesanimi oznakami vred
+    const near = tall && this.close;
+    const ex = near ? 4.05 : e;
+    this.signs.digits(!near);
     const pts: THREE.Vector3[] = [];
-    for (const x of [-e, e]) for (const z of [-e, e]) pts.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.86, flat ? 0 : 1.75, z * 0.86));
+    for (const x of [-ex, ex]) for (const z of [-e, e]) pts.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.86, flat ? 0 : 1.75, z * 0.86));
     const low = h < 500;
-    const ins = tall ? { t: 88, r: 6, b: Math.max(150, this.bottom), l: 6 } : low ? { t: 56, r: 64, b: 6, l: Math.max(236, this.side) } : { t: 78, r: 20, b: Math.max(96, this.bottom), l: Math.max(flat ? 20 : 170, this.side) };
+    const ins = tall ? { t: near ? 74 : 88, r: near ? 2 : 6, b: Math.max(150, this.bottom), l: near ? 2 : 6 } : low ? { t: 56, r: 64, b: 6, l: Math.max(236, this.side) } : { t: 78, r: 20, b: Math.max(96, this.bottom), l: Math.max(flat ? 20 : 170, this.side) };
     const g = fitView(pts, new THREE.Vector3(0, 0.1, 0), dir, this.camera.fov, w, h, ins);
     this.camGoalPos.copy(g.pos);
     this.camGoalTarget.copy(g.look);
@@ -1083,6 +1129,12 @@ export class ChessScene3D {
       }
     }
 
+    if (this.swing > 0) {
+      // hitrejši začetek, mehak konec
+      this.swing = Math.max(0, this.swing - rawDt * (0.25 + this.swing * 2.6));
+      this.camera.position.copy(this.camGoalPos).applyAxisAngle(UP, this.swing);
+      this.controls.target.copy(this.camGoalTarget).applyAxisAngle(UP, this.swing);
+    }
     this.controls.update();
     const ko = 1 - Math.exp(-rawDt * 5.5);
     this.off.x += (this.offGoal.x - this.off.x) * ko;

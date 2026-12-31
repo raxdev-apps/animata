@@ -1,10 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Eye, Flame, House, Lightbulb, Menu, MoveUpRight, RotateCcw, Shield, Snowflake, Swords, Undo2, X } from 'lucide-react';
+import { ArrowLeftRight, Award, Eye, Flame, Gem, House, Lightbulb, Menu, MoveUpRight, RotateCcw, Shield, Snowflake, Swords, Undo2, X } from 'lucide-react';
 import { Zn } from '../../components/Zn';
-import { Lang } from '../../engine/i18n';
+import { COPY, Lang } from '../../engine/i18n';
 import { Progress } from '../../engine/progression';
 import { RIVALS, rivalName, rivalShort } from '../../engine/rivals';
 import { Snd } from '../../engine/sound';
+import { Glasba } from '../../engine/glasba';
+import { openRxShop, rxReady } from '../../engine/rxShop';
+import { freshGoals, nextGoal } from './dosezki';
+import { sayMate } from './zvoki';
+import { killer } from './mat';
+import { Povsod, useGlas, useGost, useUkazi } from './glas/povsod';
 import { buzz, Confetti, EndInfo, loadCfg, saveCfg, tap, useHint } from '../../ui/ui';
 import { Gumb, Ikona, Izbira, Medaljon, Naslov, Okno, Portrait, RIVAL_FACE, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kamen';
 import { Level, RATING, uciStr } from './brain';
@@ -13,7 +19,7 @@ import { ChessCamPreset, ChessScene3D } from './ChessScene3D';
 import { chessTalk } from './chessTalk';
 import { CHESS_KEY, CHESS_SAVE, ChessConfig, KIND_NAME, loadChess, MODE_NAME, tidy } from './config';
 import { engine } from './engineClient';
-import { EAR_TEXT, MikGumb, Slisano, StikaloGlasu } from './glas/Glas';
+import { EAR_TEXT, Slisano, StikaloGlasu } from './glas/Glas';
 import { Answer, Kind, squareName, teach, understand, whole } from './glas/govor';
 import type { EarState } from './glas/poslusaj';
 import { apart, hearMore, known, loadDuo, saveDuo, sounds } from './glas/igralca';
@@ -134,7 +140,6 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   // glasovna igra
   const ear = useRef<AnyEar | null>(null);
   const [earState, setEarState] = useState<EarState>('off');
-  const [mute, setMute] = useState(false);
   const [heard, setHeard] = useState('');
   const [ask, setAsk] = useState<{ moves: ChessMove[]; sure?: boolean } | null>(null);
   const askRef = useRef(ask);
@@ -149,6 +154,8 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   const held = useRef<{ piece?: Kind; from?: number; at: number } | null>(null);
   /** dokler igra govori, ne posluša same sebe */
   const [loud, setLoud] = useState(false);
+  /** med zadnjim napadom na kralja: dotik ga preskoči */
+  const [fall, setFall] = useState<(() => void) | null>(null);
   const soon = useRef({ id: 0, key: '' });
   const tellIt = (...keys: (string | undefined | null | false)[]) => {
     if (!c.current.voice) return;
@@ -178,7 +185,10 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   };
 
   const human = (t: Col) => c.current.vs === 'friends' || t === c.current.side;
-  const flip = () => c.current.vs === 'ai' && c.current.side === 'b';
+  /** dva igralca: kdo sedi za ploščo; zamenja se šele, ko se poteza do konca odigra */
+  const seat = useRef<Col>('w');
+  const flip = () => (c.current.vs === 'ai' ? c.current.side === 'b' : c.current.turn === 'both' && seat.current === 'b');
+  const mapFlip = () => (c.current.vs === 'ai' ? c.current.side === 'b' : (c.current.turn ?? 'map') !== 'off' && seat.current === 'b');
 
   /** poteze izbrane figure, s kartami vred */
   const options = (): ChessMove[] => [...legalMoves(g.current.s), ...(pend.current.leap ? leaps(g.current.s) : [])];
@@ -206,6 +216,8 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     signs.current = { danger, pick, ice, shield };
   };
   const sync = () => {
+    if (!busy.current && !over.current) seat.current = g.current.s.t;
+    if (scene.current) scene.current.orbit = c.current.vs === 'friends';
     scene.current?.syncBoard(g.current.s, sel.current, selMoves.current, g.current.last, flip());
     marks();
   };
@@ -260,7 +272,8 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
       const chk = inCheck(x.s);
       const mate = chk && !legalMoves(x.s).length;
       const move = human(by) ? [] : mv.castle ? [(mv.t & 7) === 6 ? 'mala' : 'velika'] : [mv.p.toLowerCase(), mv.cap && 'vzame', squareName(mv.t).toLowerCase()];
-      if (human(by) ? chk : c.current.rival) tellIt(...move, mate ? 'mat' : chk && 'sah');
+      // mat razglasi dvorana sama
+      if (mate ? c.current.rival && move.length : human(by) ? chk : c.current.rival) tellIt(...move, !mate && chk && 'sah');
       after();
     });
   };
@@ -286,8 +299,8 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     const none = !legalMoves(s).length;
     const same = hist.filter((h) => posKey(h.s) === posKey(s)).length;
     if (none && chk) {
-      scene.current?.toppleKing(kingSq(s.b, s.t === 'w'));
-      finish(s.t === 'w' ? 'b' : 'w', L('Kralj nima več kam.', 'The king has nowhere to go.'));
+      const n = Math.ceil(hist.length / 2);
+      finish(s.t === 'w' ? 'b' : 'w', L(`Šah mat v ${n}. potezi.`, `Checkmate on move ${n}.`), finale(s));
     } else if (none) finish(null, L('Pat: na potezi, a brez dovoljene poteze.', 'Stalemate: no legal move left.'));
     else if (s.hm >= 100) finish(null, L('Petdeset potez brez jemanja.', 'Fifty moves without a capture.'));
     else if (insufficientMaterial(s.b)) finish(null, L('Za mat je ostalo premalo figur.', 'Too few pieces left for a mate.'));
@@ -301,6 +314,25 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     store();
     render();
     if (!over.current && !human(s.t)) void rivalTurn();
+  };
+
+  /** Šah mat: dvorana ga razglasi, nato napadalec stopi do kralja in ga razbije. */
+  const finale = (s: ChessState): Promise<void> => {
+    const my = token.current;
+    const wait = (ms: number) => new Promise<void>((ok) => window.setTimeout(ok, ms));
+    const hit = killer(s, g.current.last);
+    const show = async () => {
+      await wait(350);
+      if (my !== token.current) return;
+      sayMate();
+      buzz([60, 60, 160]);
+      flash(L('Šah mat', 'Checkmate'), 'mat', undefined, 2100);
+      await wait(1900);
+      if (my !== token.current || !hit) return;
+      await new Promise<void>((ok) => (scene.current ? scene.current.assault(s, hit, ok) : ok()));
+      await wait(1300);
+    };
+    return Promise.race([show(), new Promise<void>((ok) => setFall(() => ok))]).then(() => setFall(null));
   };
 
   const rivalTurn = async () => {
@@ -338,7 +370,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     if (m) play(m, { card: r.card, ice: r.card === 'ice' ? r.at : -1, shield: r.card === 'shield' ? r.at : -1 });
   };
 
-  const finish = (winner: Col | null, text: string) => {
+  const finish = (winner: Col | null, text: string, hold?: Promise<void>) => {
     if (over.current) return;
     over.current = true;
     const k = c.current;
@@ -349,14 +381,16 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     const none = { xp: 0, mrx: 0, streak: 0, levelUp: false, firstWin: false };
     // predaja ali izguba na čas v prvih potezah ni partija
     const real = x.hist.length >= 6;
+    const was = Progress.getProfile();
     const reward = x.practice || !real ? none : ai ? Progress.recordResult('chess', outcome, { rival: rv.id }) : Progress.recordLocal();
     const rated = ai && real && !x.practice && !x.helped && !k.magic;
     const elo = rated ? Progress.rateChess(RATING[k.lvl], outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0) : null;
-    if (winner) Snd.gong();
+    if (winner && !hold) Snd.gong();
     buzz(outcome === 'win' ? [30, 50, 30, 50, 90] : 60);
     store();
     const my = token.current;
-    window.setTimeout(() => {
+    const now = Progress.getProfile();
+    void (hold ?? new Promise<void>((ok) => window.setTimeout(ok, 1500))).then(() => {
       if (my !== token.current) return;
       if (ai && outcome === 'win') {
         Snd.fanfare();
@@ -364,15 +398,20 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
       }
       const mine = Math.ceil(x.hist.length / 2);
       const stats: EndInfo['stats'] = [[L('potez', 'moves'), mine]];
+      if (ai) stats.push([L('vzel', 'taken'), x.caps[k.side].length], [L('izgubil', 'lost'), x.caps[k.side === 'w' ? 'b' : 'w'].length]);
+      else stats.push([nameOf('w'), x.caps.w.length], [nameOf('b'), x.caps.b.length]);
       if (elo) stats.push([L('rejting', 'rating'), elo.now], [L('sprememba', 'change'), `${elo.diff >= 0 ? '+' : '−'}${Math.abs(elo.diff)}`]);
+      const goal = ai && !x.practice ? nextGoal(now) : null;
       setEnd({
         outcome: ai ? outcome : 'local',
         title: !winner ? L('Remi', 'Draw') : ai ? (outcome === 'win' ? L('Zmaga!', 'You win!') : L('Poraz', 'Defeat')) : L(`${nameOf(winner)} zmaga`, `${nameOf(winner)} wins`),
         text,
         reward,
-        stats: ai ? stats : undefined,
+        stats,
+        goals: ai && !x.practice ? freshGoals(was, now) : undefined,
+        next: goal ? { sl: goal.sl, en: goal.en, now: goal.at(now), need: goal.need } : undefined,
       });
-    }, 1500);
+    });
   };
 
   const click = (sq: number) => {
@@ -594,6 +633,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     engine.reset();
     Snd.init();
     Snd.warmChord();
+    next = { ...next, voice: Povsod.look.on };
     c.current = next;
     setCfg(next);
     saveCfg(CHESS_KEY, next);
@@ -605,6 +645,8 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     clearSel();
     setPromo(null);
     setEnd(null);
+    setFall(null);
+    scene.current?.wide();
     setReview(false);
     setMenu(false);
     setThinking(false);
@@ -655,6 +697,13 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     if (!cfg.voice || !canListen()) return;
     void loadVoice(lang);
     const e = makeEar(lang, (t, f, u) => hearRef.current(t, f, u), setEarState, () => ({ legal: optionsRef.current(), mode: 'all' }), cfg.vs === 'friends');
+    if (e instanceof OwnEar) {
+      e.words = Povsod.cmds;
+      e.onWord = Povsod.fire;
+      e.onLevel = (v) => Povsod.level(v);
+      const all = e.scope;
+      e.scope = () => (talking.current ? { legal: [], mode: 'none' } : all());
+    }
     ear.current = e;
     return () => {
       e.end();
@@ -662,8 +711,46 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
       setEarState('off');
     };
   }, [cfg.voice, cfg.vs, lang]);
+  // skupni gumb: v partiji posluša uho partije, gumb pa kaže njegovo stanje
+  const glas = useGlas();
+  useGost();
   useEffect(() => {
-    const go = () => ear.current?.want(!mute && !menuRef.current && !over.current && !busy.current && !loud && !review && human(g.current.s.t) && document.visibilityState === 'visible');
+    if (!!c.current.voice !== glas.on) live2({ voice: glas.on });
+  }, [glas.on]);
+  useEffect(() => Povsod.report(cfg.voice ? earState : 'off'), [earState, cfg.voice]);
+  /** odprto je okno: veljajo besede, ne poteze */
+  const talking = useRef(false);
+  talking.current = menu || review || !!end;
+  useUkazi(!talking.current, fall ? [] : ['menu'], () => { setDraft(cfg); setTab('game'); setMenu(true); });
+  useUkazi(menu, ['resume', 'again', 'home', 'close'], (k) => {
+    if (k === 'home') onHome();
+    else if (k === 'again') begin(cfg);
+    else setMenu(false);
+  });
+  const after1 = end && !review && c.current.vs === 'ai' && !g.current.practice && end.outcome === 'win' && cfg.lvl < 5;
+  useUkazi(!!end && !review, ['again', ...(after1 ? (['next'] as const) : []), 'review', ...(rxReady() ? (['shop'] as const) : []), 'home', 'close'], (k) => {
+    if (k === 'again') begin(cfg);
+    else if (k === 'next') begin({ ...cfg, lvl: (cfg.lvl + 1) as Level });
+    else if (k === 'shop') openRxShop();
+    else if (k === 'review') {
+      if (g.current.hist.length < 6 || (cfg.magic && g.current.cards.w.length + g.current.cards.b.length < CARDS.length * 2)) return;
+      scene.current?.wide();
+      sync();
+      setReview(true);
+    } else onHome();
+  });
+
+  // ob igri na glas mikrofon ne sme slišati glasbe, figure pa so glasnejše
+  useEffect(() => {
+    const listening = cfg.voice && canListen();
+    Glasba.level(listening ? 0 : 0.3, listening ? 0.15 : 0.8);
+    Snd.boost = cfg.voice && canListen() ? 1.5 : 1;
+    return () => {
+      Snd.boost = 1;
+    };
+  }, [cfg.voice]);
+  useEffect(() => {
+    const go = () => ear.current?.want(document.visibilityState === 'visible' && !loud && (talking.current ? true : !over.current && !busy.current && human(g.current.s.t)));
     go();
     document.addEventListener('visibilitychange', go);
     return () => document.removeEventListener('visibilitychange', go);
@@ -678,7 +765,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
       if (!d) return;
       const wide = window.innerWidth > window.innerHeight;
       const m = d.querySelector<HTMLElement>('.mini');
-      scene.current?.setBottom(wide ? 0 : d.offsetHeight + 6, wide && m && d.classList.contains('duo') ? m.offsetWidth + 24 : 0);
+      scene.current?.setBottom(wide ? 0 : d.offsetHeight + 6, wide && m && d.classList.contains('duo') ? m.offsetWidth + 24 : 0, !wide && !!m);
     };
     const o = new ResizeObserver(fit);
     o.observe(dock.current);
@@ -809,8 +896,6 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   const face = (k: Col): Portrait => (ai && k === foe ? `${k === 'w' ? 'w' : 'k'}${RIVAL_FACE[cfg.lvl - 1]}` : k === 'w' ? 'wq' : 'kq');
   const name = (k: Col) => (ai ? (k === me ? L('Ti', 'You') : rivalShort(rival, lang)) : nameOf(k));
 
-  const mic = (where: string) =>
-    cfg.voice && canListen() ? <MikGumb lang={lang} className={`${where} ${mute ? 'tiho' : ''}`} state={mute ? 'off' : earState} onClick={() => (earState === 'on' || earState === 'off' ? setMute(!mute) : ear.current?.wake())} /> : null;
 
   /** plošča s podatki: karta, figura, rival ali kdo je na potezi */
   const news = (): React.ReactNode => {
@@ -838,7 +923,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     return (
       <>
         <h2>{inCheck(x.s) ? L('Šah!', 'Check!') : ai ? (myTurn ? L('Tvoja poteza', 'Your move') : rivalShort(rival, lang)) : L(`Na potezi: ${nameOf(turn)}`, `To move: ${nameOf(turn)}`)}</h2>
-        {cfg.voice && !mute && myTurn && !busy.current && canListen() ? <p>{earState !== 'on' && earState !== 'off' ? EAR_TEXT[earState][sl ? 0 : 1] : heard ? <span className="slisi">»{heard}«</span> : L('Poslušam. Reci na primer: kmet na E4.', 'Listening. Say for example: pawn to E4.')}</p> : hint && (!ai || myTurn) ? <p>{L('Dotakni se figure in nato polja. Figuro lahko tudi povlečeš.', 'Tap a piece, then a square. You can also drag it.')}</p> : m && m.p && m.p !== '.' && <p className="drugo">{L('Zadnja poteza: ', 'Last move: ')}{BIO[m.p.toLowerCase()].name[sl ? 0 : 1].toLowerCase()} <span style={{ whiteSpace: 'nowrap' }}>{at(m.f)}–{at(m.t)}</span></p>}
+        {cfg.voice && myTurn && !busy.current && canListen() ? <p>{earState !== 'on' && earState !== 'off' ? EAR_TEXT[earState][sl ? 0 : 1] : heard ? <span className="slisi">»{heard}«</span> : L('Poslušam. Reci na primer: kmet na E4.', 'Listening. Say for example: pawn to E4.')}</p> : hint && (!ai || myTurn) ? <p>{L('Dotakni se figure in nato polja. Figuro lahko tudi povlečeš.', 'Tap a piece, then a square. You can also drag it.')}</p> : m && m.p && m.p !== '.' && <p className="drugo">{L('Zadnja poteza: ', 'Last move: ')}{BIO[m.p.toLowerCase()].name[sl ? 0 : 1].toLowerCase()} <span style={{ whiteSpace: 'nowrap' }}>{at(m.f)}–{at(m.t)}</span></p>}
       </>
     );
   };
@@ -869,18 +954,17 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
             </Stone>
           ))}
         </div>
-        {mic('zgornji')}
         <Ikona label={L('Zamenjaj pogled', 'Change view')} onClick={nextView}><Eye size={25} /></Ikona>
       </header>
       {shout && <div className={`shout small-s ${shout.tone}`} key={shout.k}>{shout.t}{shout.sub && <small>{shout.sub}</small>}</div>}
 
       {!end && !review && (
-        <div ref={dock} className={`pult ${mini ? '' : 'brez'} ${cfg.voice && canListen() ? `govor ${ai ? '' : 'duo'}` : ''}`}>
+        <div ref={dock} style={fall ? { visibility: 'hidden' } : undefined} className={`pult ${mini ? '' : 'brez'} ${cfg.voice && canListen() ? `govor ${ai ? '' : 'duo'}` : ''}`}>
           {mini && (
             <MalaPlosca
               label={L('Mala šahovnica', 'Mini board')}
               s={x.s}
-              flip={flip()}
+              flip={mapFlip()}
               sel={a === 'swap' ? p.a : foeShown ? who.current : sel.current}
               foe={foeShown}
               moves={foeShown ? movesOf(x.s, who.current) : selMoves.current}
@@ -899,14 +983,11 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
                 ))}
               </div>
             )}
+            {(cfg.kind !== 'clock' || canListen()) && <div className="dejanja">{cfg.kind !== 'clock' && <>
+              <Gumb icon={<Undo2 size={20} />} title={L('Vrni potezo', 'Undo')} disabled={!myTurn || x.hist.length < (ai ? 2 : 1)} onClick={undo}>{L('Nazaj', 'Undo')}</Gumb>
+              {ai && <Gumb icon={<Lightbulb size={20} />} title={L('Namig', 'Hint')} disabled={!myTurn || x.hints < 1} onClick={() => void askHint()}>{L('Namig', 'Hint')} <b>{x.hints}</b></Gumb>}
+            </>}</div>}
           </div>
-          {(cfg.kind !== 'clock' || (cfg.voice && canListen())) && (
-            <div className={`dejanja ${cfg.voice && canListen() ? 'glas' : ''}`}>
-              {cfg.kind !== 'clock' && <Gumb icon={<Undo2 size={20} />} title={L('Vrni potezo', 'Undo')} disabled={!myTurn || x.hist.length < (ai ? 2 : 1)} onClick={undo}>{L('Nazaj', 'Undo')}</Gumb>}
-              {mic('spodnji')}
-              {ai && cfg.kind !== 'clock' && <Gumb icon={<Lightbulb size={20} />} title={L('Namig', 'Hint')} disabled={!myTurn || x.hints < 1} onClick={() => void askHint()}>{`${L('Namig', 'Hint')} ${x.hints}`}</Gumb>}
-            </div>
-          )}
         </div>
       )}
 
@@ -937,6 +1018,12 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
           {tab === 'view' && (
             <div className="niz">
               <Stikalo title={L('Mala šahovnica', 'Mini board')} text={L('zemljevid partije ob strani', 'a map of the game at the side')} on={cfg.mini !== false} onChange={(v) => live2({ mini: v })} />
+              {cfg.vs === 'friends' && (
+                <div className="niz">
+                  <h3>{L('K igralcu na potezi se obrne', 'Turns to the player to move')}</h3>
+                  <Izbira label={L('K igralcu na potezi se obrne', 'Turns to the player to move')} value={cfg.turn ?? 'map'} options={[['map', L('Mala', 'Mini')], ['both', L('Obe', 'Both')], ['off', L('Nobena', 'None')]]} onChange={(turn) => { live2({ turn }); sync(); }} />
+                </div>
+              )}
               <Stikalo title={L('Filmski dvoboji', 'Cinematic duels')} text={L('kamera se spusti k udarcu', 'the camera drops in on each strike')} on={cfg.film !== false} onChange={(v) => live2({ film: v })} />
               <Stikalo title={L('Podatki o figuri', 'Piece details')} text={L('ob dotiku figure', 'when you tap a piece')} on={cfg.info !== false} onChange={(v) => live2({ info: v })} />
               <Stikalo title={L('Ogrožene figure', 'Pieces in danger')} text={L('oranžen obroč proti rivalu brez ure', 'orange ring versus a rival, no clock')} on={cfg.help} onChange={(v) => live2({ help: v })} />
@@ -945,7 +1032,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
           {tab === 'sound' && (
             <div className="niz">
               <Stikalo title={L('Zvok in tresenje', 'Sound and vibration')} on={snd} onChange={(v) => { Snd.setEnabled(v); setSnd(v); }} />
-              <StikaloGlasu lang={lang} on={!!cfg.voice} onChange={(v) => live2({ voice: v })} />
+              <StikaloGlasu lang={lang} on={!!cfg.voice} ask={false} onChange={(v) => Povsod.set(v)} />
               {cfg.voice && cfg.vs === 'ai' && <Stikalo title={L('Nasprotnik govori', 'Rival speaks')} text={L('na glas pove svojo potezo', 'says its move out loud')} on={!!cfg.rival} onChange={(v) => { live2({ rival: v }); if (!v) { hush(); setLoud(false); } }} />}
               {cfg.voice && cfg.vs === 'friends' && duo.two.every(known) && <Stikalo title={L('Vsak s svojim glasom', 'Each with their own voice')} text={apart(duo) ? L('velja le poteza tistega, ki je na vrsti', 'only the player to move is heard') : L('glasova sta si zelo podobna', 'the voices are very alike')} on={duo.guard} onChange={(guard) => { const d = { ...duo, guard }; saveDuo(d); setDuo(d); }} />}
               {cfg.voice && <Slisano sl={sl} />}
@@ -977,6 +1064,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
         </Okno>
       )}
 
+      {fall && !end && <button type="button" className="preskoci" onClick={() => fall()}><span>{L('Preskoči', 'Skip')}</span></button>}
       {end && !review && (
         <Konec
           lang={lang}
@@ -987,7 +1075,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
           onAgain={() => begin(cfg)}
           onNext={() => begin({ ...cfg, lvl: (cfg.lvl + 1) as Level })}
           onHome={onHome}
-          onReview={!spent && x.hist.length >= 6 ? () => setReview(true) : undefined}
+          onReview={!spent && x.hist.length >= 6 ? () => { scene.current?.wide(); sync(); setReview(true); } : undefined}
         />
       )}
       {review && (
@@ -1033,12 +1121,24 @@ const Konec: React.FC<{ lang: Lang; info: EndInfo; face?: Portrait; rival?: (typ
           {r.streak >= 2 && info.outcome === 'win' && <b className="hot"><Flame size={18} /> {r.streak} {L('zapored', 'in a row')}</b>}
         </div>
       )}
-      {r.levelUp && <p className="c">{L('Nova stopnja v klubu!', 'New club rank!')}</p>}
-      {next && <p className="c">{L('Naslednji izziv: ', 'Next challenge: ')}<b>{rivalName(next, lang)}</b></p>}
-      <Gumb pri icon={<Swords size={28} />} onClick={next ? onNext : onAgain}>{next ? L('Naprej', 'Next') : info.outcome === 'loss' ? L('Revanša', 'Rematch') : L('Še enkrat', 'Again')}</Gumb>
-      {onReview && <Gumb onClick={onReview}>{L('Ključni trenutki', 'Key moments')}</Gumb>}
-      <div className="par" style={next ? undefined : { gridTemplateColumns: '1fr' }}>
-        {next && <Gumb icon={<RotateCcw size={19} />} onClick={onAgain}>{L('Še enkrat', 'Again')}</Gumb>}
+      {(r.levelUp || !!info.goals?.length || info.next) && (
+        <ul className="dosegel">
+          {r.levelUp && <li><span className="kolo"><Award size={20} /></span>{L('Nova stopnja: ', 'New rank: ')}{COPY[lang].ranks[Progress.getRankIndex()]}</li>}
+          {info.goals?.map((g) => <li key={g.id}><span className="kolo"><Award size={20} /></span>{sl ? g.sl : g.en}<small>{L('doseženo', 'done')}</small></li>)}
+          {info.next && (
+            <li className="cakam">
+              <span className="kolo"><Award size={20} /></span>
+              <span>{sl ? info.next.sl : info.next.en}<i className="crta"><b style={{ width: `${Math.round((100 * info.next.now) / info.next.need)}%` }} /></i></span>
+              <small>{info.next.now} / {info.next.need}</small>
+            </li>
+          )}
+        </ul>
+      )}
+      <Gumb pri icon={<Swords size={28} />} onClick={onAgain}>{L('Nova igra', 'New game')}</Gumb>
+      {next && <Gumb className="naprej" onClick={onNext}>{L('Naslednji: ', 'Next: ')}{rivalName(next, lang)}</Gumb>}
+      <div className="par">
+        {onReview && <Gumb onClick={onReview}>{L('Ključni trenutki', 'Key moments')}</Gumb>}
+        {rxReady() && <Gumb icon={<Gem size={19} />} onClick={openRxShop}>{L('Trgovina', 'Shop')}</Gumb>}
         <Gumb icon={<House size={20} />} onClick={onHome}>{L('Domov', 'Home')}</Gumb>
       </div>
     </Okno>

@@ -10,7 +10,8 @@ import skalaNor from './assets/skala-nor.webp';
 import plosca from './assets/plosca.webp';
 import zid from './assets/zid.webp';
 import zidNor from './assets/zid-nor.webp';
-import { bytes, photo } from './army';
+import { photo } from './army';
+import { bytes } from '../../engine/bytes';
 
 const S = 1 / 1.62;
 export const WATER = -1 * S;

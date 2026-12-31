@@ -77,12 +77,13 @@ class SoundEngine {
     return c ? new Promise((ok) => void c.decodeAudioData(data, ok, () => ok(null))) : Promise.resolve(null);
   }
   /** del posnetka čez toliko sekund; vrne ukaz za tišino */
-  public clip(buf: AudioBuffer, from: number, dur: number, after = 0): () => void {
+  public clip(buf: AudioBuffer, from: number, dur: number, after = 0, vol = 1.5, rate = 1): () => void {
     this.init();
     if (!this.ctx || !this.master) return () => undefined;
     const s = this.ctx.createBufferSource();
     const g = this.ctx.createGain();
-    g.gain.value = 1.5;
+    g.gain.value = vol;
+    s.playbackRate.value = rate;
     s.buffer = buf;
     s.connect(g);
     g.connect(this.master);
@@ -94,6 +95,30 @@ class SoundEngine {
         // že utihnil
       }
     };
+  }
+
+  /** izhod za glasbo: gre skozi isti gumb za zvok */
+  public bus(): { ctx: AudioContext; out: AudioNode } | null {
+    this.init();
+    return this.ctx && this.master ? { ctx: this.ctx, out: this.master } : null;
+  }
+  private bank: { buf: AudioBuffer; at: Record<string, number[]> } | null = null;
+  /** posnetki kamna; dokler niso naloženi, igra zvoke sestavi sama */
+  public setBank(buf: AudioBuffer, at: Record<string, number[]>): void {
+    this.bank = { buf, at };
+  }
+  /** ob odprtem mikrofonu telefon igro stiša, zato so takrat figure glasnejše */
+  public boost = 1;
+  private shot(k: string, vol: number, wild = 0.06): boolean {
+    const a = this.bank?.at[k];
+    if (!this.bank || !a) return false;
+    if (this.ok()) this.clip(this.bank.buf, a[0], a[1], 0, vol * this.boost, 1 - wild + Math.random() * wild * 2);
+    return true;
+  }
+  private pick = 0;
+  private any(k: string, n: number): string {
+    this.pick = (this.pick + 1 + Math.floor(Math.random() * (n - 1))) % n; // nikoli dvakrat isti posnetek
+    return k + this.pick;
   }
 
   public voice(
@@ -186,6 +211,7 @@ class SoundEngine {
 
   // Chess foley
   public chessSlide(): void {
+    if (this.shot('drsi', 1.15)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.noise(t, 0.36, { type: 'lowpass', f0: 320, vol: 0.16, a: 0.05 });
@@ -193,6 +219,7 @@ class SoundEngine {
   }
 
   public chessPlace(): void {
+    if (this.shot(this.any('s', 3), 1.2)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.voice(130, t, 0.16, { to: 58, vol: 0.32, a: 0.002 });
@@ -200,6 +227,7 @@ class SoundEngine {
   }
 
   public chessSmash(): void {
+    if (this.shot(`razbij${Math.random() < 0.5 ? 0 : 1}`, 1.7)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.noise(t, 0.24, { type: 'highpass', f0: 1500, vol: 0.42, a: 0.001 });
@@ -217,6 +245,7 @@ class SoundEngine {
 
   /** korak kamnite figure; w pove, kako težka je */
   public stoneStep(w: number): void {
+    if (this.shot(w < 0.8 ? this.any('k', 3) : w < 1.25 ? this.any('s', 3) : w > 1.5 && w < 1.8 ? this.any('t', 3) : 'pristanek', 1 + Math.min(1, w) * 0.5)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     const v = Math.min(1, 0.4 + w * 0.4);
@@ -227,9 +256,15 @@ class SoundEngine {
 
   /** zamah težkega orožja */
   public swing(w: number): void {
+    if (this.shot('zamah', 1.1)) return;
     if (!this.ok() || !this.ctx) return;
     const t = this.ctx.currentTime;
     this.noise(t, 0.2, { type: 'bandpass', f0: 420 / w, f1: 1500 / w, q: 1.1, vol: 0.2, a: 0.06 });
+  }
+
+  /** kralj se razleti: najmočnejši udarec v igri */
+  public kingFalls(): void {
+    if (!this.shot('konec', 2.1, 0)) this.chessSmash();
   }
 
   /** kamenje se skotali po tleh */
