@@ -7,8 +7,8 @@ import { Gumb, Ikona, Izbira, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kam
 import type { Level } from './brain';
 import { GlasOkno, StikaloGlasu } from './glas/Glas';
 import { Povsod, useGlas, useUkazi } from './glas/povsod';
-import { Vstopnica } from '../../engine/vstopnica';
-import { VstopOkno } from './VstopOkno';
+import { Kljuci } from '../../engine/kljuci';
+import { KljuciOkno, KljuciVrsta } from './KljuciOkno';
 import { VDvoje } from './glas/VDvoje';
 import { CHESS_KEY, ChessConfig, KIND_NAME, loadChess, MODE_NAME, unfinished } from './config';
 
@@ -35,7 +35,7 @@ const STEPS: Record<'plain' | 'army', Row[]> = {
 };
 const ABOUT: Record<Mode, [string, string]> = {
   plain: ['Prava pravila, brez dodatkov. Šteje za rejting.', 'The real rules, no extras. Counts for your rating.'],
-  magic: ['Vse kot navadni šah, zraven pa štirje dodatki. Vsak igralec lahko vsakega uporabi enkrat na partijo. Ne šteje za rejting. Prva partija je brezplačna, vsaka naslednja stane 1 diamant.', 'Classic chess plus four extras. Each player may use each one once per game. Not rated. Your first game is free, each one after that costs 1 diamond.'],
+  magic: ['Vse kot navadni šah, zraven pa štirje dodatki. Vsak igralec lahko vsakega uporabi enkrat na partijo. Ne šteje za rejting.', 'Classic chess plus four extras. Each player may use each one once per game. Not rated.'],
   army: ['Ta način še izdelujeva. Pravila so že določena.', 'This mode is still being built. The rules are already set.'],
 };
 
@@ -46,10 +46,10 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
   const [cfg, setCfg] = useState<ChessConfig>(() => ({ ...loadChess(), magic: mode === 'magic', vs: 'ai', lvl: (firstUnbeaten(RIVALS.chess) + 1) as Level }));
   const set = (n: Partial<ChessConfig>) => setCfg((c) => ({ ...c, ...n }));
   const [old] = useState(() => (mode === 'army' ? null : unfinished(mode === 'magic')));
-  /** čarovniška partija čaka na vstopnico; vrednost pove, ali je v dvoje */
+  /** čarovniška partija čaka na ključ; vrednost pove, ali je v dvoje */
   const [gate, setGate] = useState<boolean | null>(null);
-  const go = (friends: boolean, paid = false) => {
-    if (mode === 'magic' && !paid && !Vstopnica.held) return setGate(friends);
+  const go = (friends: boolean) => {
+    if (mode === 'magic' && !Kljuci.vsi) return setGate(friends);
     saveCfg(CHESS_KEY, { ...cfg, vs: friends ? 'friends' : 'ai' });
     onPlay(friends);
   };
@@ -85,6 +85,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
             </li>
           ))}
         </ul>
+        {mode === 'magic' && <div className="kljuci-vrsta"><KljuciVrsta sl={!i} /><p>{L('Partija porabi en ključ. Vsak dan ob polnoči dobiš 3 nove.', 'A game uses one key. You get 3 new ones every day at midnight.')}</p></div>}
         {mode !== 'army' && <Gumb icon={<Crown size={21} />} onClick={() => setMeet(true)}>{L('Predstavitev figur', 'Meet the pieces')}</Gumb>}
       </Stone>
       {mode !== 'army' && (
@@ -109,7 +110,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
     </div>
     {meet && <Suspense fallback={null}><Studio lang={lang} side={cfg.side === 'w' ? 'w' : 'k'} onClose={() => setMeet(false)} /></Suspense>}
     {duo && <VDvoje lang={lang} voice={!!cfg.voice} onVoice={(v) => Povsod.set(v)} onPlay={() => go(true)} onClose={() => setDuo(false)} />}
-    {gate !== null && <VstopOkno lang={lang} onClose={() => setGate(null)} onGo={() => go(gate, true)} />}
+    {gate !== null && <KljuciOkno lang={lang} onClose={() => setGate(null)} onGo={() => { setGate(null); go(gate); }} />}
     {talk && <GlasOkno lang={lang} onClose={() => setTalk(false)} />}
     </>
   );

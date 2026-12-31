@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { ChevronRight, Crown, Gem, Puzzle, Settings, UserPlus, X } from 'lucide-react';
+import { ChevronRight, Crown, Gem, KeyRound, Puzzle, Settings, UserPlus, X } from 'lucide-react';
 import { COPY, Lang } from './engine/i18n';
 import { ClubProfile, Progress } from './engine/progression';
 import { initRxShop, openRxShop, rxMatch, rxReady } from './engine/rxShop';
@@ -16,7 +16,7 @@ import { Povsod, useUkazi } from './games/chess/glas/povsod';
 import { Vstop } from './ui/vstop/Vstop';
 import { MODE_NAME } from './games/chess/config';
 import { Mode, NacinStran } from './games/chess/NacinStran';
-import { Zn } from './components/Zn';
+import { Kljuci } from './engine/kljuci';
 import { buzz, tap } from './ui/ui';
 import { Gumb, Ikona, Izbira, Medaljon, Naslov, Okno, Portrait, Stikalo, Stone } from './ui/kamen/Kamen';
 import domov from './ui/kamen/assets/domov.webp';
@@ -91,6 +91,13 @@ export default function App() {
   });
   useUkazi(settings, ['close', 'home'], () => setSettings(false));
 
+  // ob polnoči pridejo novi ključi
+  const [, minute] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => minute((n) => n + 1), 60000);
+    return () => clearInterval(id);
+  }, []);
+
   useEffect(() => {
     document.documentElement.lang = lang;
     Povsod.setLang(lang);
@@ -148,7 +155,7 @@ export default function App() {
                 <img className="napis" src={napis} alt="" width={640} height={189} />
               </picture>
             </button>
-            {shopOn && <Ikona label={L('Trgovina in menjalnica', 'Shop and exchange')} onClick={openRxShop}><Gem size={23} /></Ikona>}
+            {shopOn && <Ikona label={L('Trgovina in menjalnica', 'Shop and exchange')} onClick={() => openRxShop()}><Gem size={23} /></Ikona>}
             <Ikona label={L('Nastavitve', 'Settings')} onClick={() => setSettings(true)}><Settings size={23} /></Ikona>
             <div data-rx-slot="" />
           </div>
@@ -168,7 +175,7 @@ export default function App() {
               </span>
               <ChevronRight size={24} />
               {m.id === 'army' && <span className="kmalu">{L('Kmalu', 'Soon')}</span>}
-              {m.id === 'magic' && <span className="kmalu"><Zn t="1 💎" /></span>}
+              {m.id === 'magic' && <span className="kmalu kljuc" aria-label={L(`Ključi: ${Kljuci.vsi}`, `Keys: ${Kljuci.vsi}`)}><KeyRound size={15} /> {Kljuci.vsi}</span>}
             </Stone>
           ))}
           <div className="dvoje">

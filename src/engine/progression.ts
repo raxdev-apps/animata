@@ -26,8 +26,10 @@ export interface ClubProfile {
   /** partije dveh igralcev na eni napravi danes (dan, število) */
   localDay?: string;
   localN?: number;
-  /** brezplačna prva čarovniška partija je že odigrana */
-  wizardTried?: boolean;
+  /** ključi za čarovniški šah: dan, koliko dnevnih je porabljenih, koliko je kupljenih */
+  keysDay?: string;
+  keysUsed?: number;
+  keysExtra?: number;
 }
 
 export type Outcome = 'win' | 'loss' | 'draw';
@@ -261,9 +263,16 @@ class ClubProgress {
     return { xp: 50, mrx, streak: this.profile.streak, levelUp: this.getRankIndex() > before, firstWin: true };
   }
 
-  public wizardTried(): void {
-    if (this.profile.wizardTried) return;
-    this.profile.wizardTried = true;
+  /** ob polnoči se dnevni ključi obnovijo */
+  public keys(): { used: number; extra: number } {
+    const p = this.profile;
+    return { used: p.keysDay === this.dayKey() ? p.keysUsed || 0 : 0, extra: p.keysExtra || 0 };
+  }
+  public setKeys(used: number, extra: number): void {
+    const k = this.keys();
+    this.profile.keysDay = this.dayKey();
+    this.profile.keysUsed = k.used + used;
+    this.profile.keysExtra = Math.max(0, k.extra + extra);
     this.save();
   }
 

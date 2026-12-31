@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, Award, Eye, Flame, Gem, House, Lightbulb, Menu, MoveUpRight, RotateCcw, Shield, Snowflake, Swords, Undo2, X } from 'lucide-react';
 import { Zn } from '../../components/Zn';
 import { COPY, Lang } from '../../engine/i18n';
-import { Vstopnica } from '../../engine/vstopnica';
-import { VstopOkno } from './VstopOkno';
+import { Kljuci } from '../../engine/kljuci';
+import { KljuciOkno } from './KljuciOkno';
 import { rxProgress } from '../../engine/rxCloud';
 import { Progress } from '../../engine/progression';
 import { RIVALS, rivalName, rivalShort } from '../../engine/rivals';
@@ -56,7 +56,7 @@ interface Game {
   helped: boolean;
   /** vaja iz analize: brez nagrade */
   practice: boolean;
-  /** vstopnica za čarovniško partijo je že porabljena */
+  /** ključ za čarovniško partijo je že porabljen */
   paid?: boolean;
 }
 const NO = { ice: -1, shield: -1, leap: false, a: -1 };
@@ -244,7 +244,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     const x = g.current;
     if (c.current.magic && !x.paid && human(x.s.t)) {
       x.paid = true;
-      Vstopnica.use();
+      Kljuci.porabi();
     }
     x.hist.push({ s: x.s, last: x.last, w: x.caps.w.length, b: x.caps.b.length, cards: { w: [...x.cards.w], b: [...x.cards.b] }, clk: { ...x.clk } });
     x.uci.push(uci);
@@ -668,9 +668,9 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     if (!human(g.current.s.t)) void rivalTurn();
   };
 
-  /** nova partija; za čarovniški šah najprej vstopnica */
+  /** nova partija; za čarovniški šah rabi ključ */
   const [gate, setGate] = useState<ChessConfig | null>(null);
-  const enter = (next: ChessConfig) => (next.magic && !Vstopnica.held ? setGate(next) : begin(next));
+  const enter = (next: ChessConfig) => (next.magic && !Kljuci.vsi ? setGate(next) : begin(next));
 
   useEffect(() => {
     if (!mount.current) return;
@@ -1093,7 +1093,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
           onReview={!spent && x.hist.length >= 6 ? () => { scene.current?.wide(); sync(); setReview(true); } : undefined}
         />
       )}
-      {gate && <VstopOkno lang={lang} onClose={() => setGate(null)} onGo={() => { const n = gate; setGate(null); begin(n); }} />}
+      {gate && <KljuciOkno lang={lang} onClose={() => setGate(null)} onGo={() => { const n = gate; setGate(null); begin(n); }} />}
       {review && (
         <Review
           lang={lang}
@@ -1154,7 +1154,7 @@ const Konec: React.FC<{ lang: Lang; info: EndInfo; face?: Portrait; rival?: (typ
       {next && <Gumb className="naprej" onClick={onNext}>{L('Naslednji: ', 'Next: ')}{rivalName(next, lang)}</Gumb>}
       <div className="par">
         {onReview && <Gumb onClick={onReview}>{L('Ključni trenutki', 'Key moments')}</Gumb>}
-        {rxReady() && <Gumb icon={<Gem size={19} />} onClick={openRxShop}>{L('Trgovina', 'Shop')}</Gumb>}
+        {rxReady() && <Gumb icon={<Gem size={19} />} onClick={() => openRxShop()}>{L('Trgovina', 'Shop')}</Gumb>}
         <Gumb icon={<House size={20} />} onClick={onHome}>{L('Domov', 'Home')}</Gumb>
       </div>
     </Okno>
