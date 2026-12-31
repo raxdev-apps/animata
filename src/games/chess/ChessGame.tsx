@@ -4,6 +4,7 @@ import { Zn } from '../../components/Zn';
 import { COPY, Lang } from '../../engine/i18n';
 import { Kljuci } from '../../engine/kljuci';
 import { KljuciOkno } from './KljuciOkno';
+import { odkleni } from './Odklep';
 import { rxProgress } from '../../engine/rxCloud';
 import { Progress } from '../../engine/progression';
 import { RIVALS, rivalName, rivalShort } from '../../engine/rivals';
@@ -670,7 +671,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
 
   /** nova partija; za čarovniški šah rabi ključ */
   const [gate, setGate] = useState<ChessConfig | null>(null);
-  const enter = (next: ChessConfig) => (next.magic && !Kljuci.vsi ? setGate(next) : begin(next));
+  const enter = (next: ChessConfig) => (!next.magic ? begin(next) : Kljuci.vsi ? odkleni(() => begin(next)) : setGate(next));
 
   useEffect(() => {
     if (!mount.current) return;
@@ -1093,7 +1094,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
           onReview={!spent && x.hist.length >= 6 ? () => { scene.current?.wide(); sync(); setReview(true); } : undefined}
         />
       )}
-      {gate && <KljuciOkno lang={lang} onClose={() => setGate(null)} onGo={() => { const n = gate; setGate(null); begin(n); }} />}
+      {gate && <KljuciOkno lang={lang} onClose={() => setGate(null)} onGo={() => { const n = gate; setGate(null); enter(n); }} />}
       {review && (
         <Review
           lang={lang}

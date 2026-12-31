@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { ChevronRight, Crown, Gem, KeyRound, Puzzle, Settings, UserPlus, X } from 'lucide-react';
+import { ChevronRight, Crown, Gem, Puzzle, Settings, UserPlus, X } from 'lucide-react';
 import { COPY, Lang } from './engine/i18n';
 import { ClubProfile, Progress } from './engine/progression';
 import { initRxShop, openRxShop, rxMatch, rxReady } from './engine/rxShop';
@@ -11,6 +11,8 @@ import { JEZIKI, prviJezik, shraniJezik } from './engine/jezik';
 import ikona from './ui/vstop/ikona.webp';
 import napis from './ui/vstop/napis-mali.webp';
 import napisCel from './ui/vstop/napis.webp';
+import { KljucIkona } from './games/chess/KljuciOkno';
+import { Odklep } from './games/chess/Odklep';
 import { MikPovsod } from './games/chess/glas/MikPovsod';
 import { Povsod, useUkazi } from './games/chess/glas/povsod';
 import { Vstop } from './ui/vstop/Vstop';
@@ -175,7 +177,7 @@ export default function App() {
               </span>
               <ChevronRight size={24} />
               {m.id === 'army' && <span className="kmalu">{L('Kmalu', 'Soon')}</span>}
-              {m.id === 'magic' && <span className="kmalu kljuc" aria-label={L(`Ključi: ${Kljuci.vsi}`, `Keys: ${Kljuci.vsi}`)}><KeyRound size={15} /> {Kljuci.vsi}</span>}
+              {m.id === 'magic' && <span className="kmalu kljuc" aria-label={L(`Ključi: ${Kljuci.vsi}`, `Keys: ${Kljuci.vsi}`)}><KljucIkona size={24} />{Kljuci.vsi}</span>}
             </Stone>
           ))}
           <div className="dvoje">
@@ -216,6 +218,7 @@ export default function App() {
         </div>
       )}
 
+      <Odklep />
       <MikPovsod lang={lang} quiet={playing === 'chess'} />
       {note && <div role="status" className="note">{note}</div>}
     </div>

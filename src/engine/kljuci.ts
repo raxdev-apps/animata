@@ -6,10 +6,25 @@ import { Progress } from './progression';
 export const NA_DAN = 3;
 export const PAKET = 3;
 export const CENA = 3;
-interface Lib {
-  invites?: (device: string | null, seen: (d: { m1?: number; m2?: number }) => void) => Promise<unknown>;
-  signedIn?: () => boolean;
+const IZDELEK = 'trije_kljuci';
+export type Placilo = 'spent' | 'insufficient' | 'signin' | 'busy' | 'error' | 'unknown' | 'limit';
+interface AppShop {
+  use: (item: string) => Promise<Placilo>;
+  used: (item: string) => void;
+  onChange: (f: () => void) => void;
 }
+interface Lib {
+  app?: (id: string) => AppShop;
+  wallet?: () => Promise<unknown>;
+  balance?: () => { gems: number } | null;
+  signedIn?: () => boolean;
+  invites?: (device: string | null, seen: (d: { m1?: number; m2?: number }) => void) => Promise<unknown>;
+}
+const lib = (): Lib | undefined => (window as unknown as { RXShop?: Lib }).RXShop;
+const app = (): AppShop | null => lib()?.app?.('rakagame') ?? null;
+const subs = new Set<() => void>();
+const tell = () => subs.forEach((f) => f());
+let hooked = false;
 /** Preizkusna stran nima prijave, zato ima tam igralec namišljene diamante. V objavljeni igri tega ni. */
 let demo: number | null = import.meta.env.VITE_TEST && !location.hostname.endsWith('raxdevlab.com') ? 4 : null;
 
@@ -37,19 +52,54 @@ export const Kljuci = {
   get demo(): number | null {
     return demo;
   },
-  /** samo na preizkusni strani */
-  demoKupi(): void {
-    if (demo === null || demo < CENA) return;
-    demo -= CENA;
-    this.dodaj();
+  /** diamanti v denarnici; null, dokler se nalaga */
+  get diamanti(): number | null {
+    return demo ?? lib()?.balance?.()?.gems ?? null;
   },
+  get trgovina(): boolean {
+    return demo !== null || !!app();
+  },
+  get prijavljen(): boolean {
+    return demo !== null || !!lib()?.signedIn?.();
+  },
+  /** Plača in odšteje samo strežnik. Ključi so vpisani, preden pozabimo oznako nakupa, zato se isti nakup nikoli ne plača dvakrat. */
+  async kupi(): Promise<Placilo> {
+    if (demo !== null) {
+      if (demo < CENA) return 'insufficient';
+      demo -= CENA;
+      this.dodaj();
+      return 'spent';
+    }
+    const a = app();
+    if (!a) return 'error';
+    const r = await a.use(IZDELEK);
+    if (r === 'spent') {
+      this.dodaj();
+      a.used(IZDELEK);
+    }
+    return r;
+  },
+  /** samo na preizkusni strani: prijatelj je odigral dogovorjene minute */
   demoPrijatelj(): void {
     if (demo !== null) demo += 5;
+    tell();
   },
-  minute(done: () => void): void {
-    const l = (window as unknown as { RXShop?: Lib }).RXShop;
-    if (demo !== null || !l?.invites || !l.signedIn?.()) return;
-    void l.invites(null, (d) => { this.m1 = d.m1 || this.m1; this.m2 = d.m2 || this.m2; }).then(done, () => undefined);
+  /** Denarnica in minute za povabilo s strežnika. */
+  spremljaj(f: () => void): () => void {
+    subs.add(f);
+    const a = app();
+    if (a && demo === null) {
+      if (!hooked) {
+        hooked = true;
+        a.onChange(tell);
+      }
+      if (this.prijavljen)
+        void lib()?.wallet?.().then(() => {
+          tell();
+          return lib()?.invites?.(null, (d) => { this.m1 = d.m1 || this.m1; this.m2 = d.m2 || this.m2; });
+        }).then(tell, tell);
+    }
+    return () => void subs.delete(f);
   },
 };
 

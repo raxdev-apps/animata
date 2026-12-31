@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { ArrowLeft, ArrowLeftRight, Crown, Mic, MoveUpRight, Shield, Snowflake, Swords, Users } from 'lucide-react';
 import { Lang } from '../../engine/i18n';
 import { RIVALS, rivalShort } from '../../engine/rivals';
@@ -8,7 +8,8 @@ import type { Level } from './brain';
 import { GlasOkno, StikaloGlasu } from './glas/Glas';
 import { Povsod, useGlas, useUkazi } from './glas/povsod';
 import { Kljuci } from '../../engine/kljuci';
-import { KljuciOkno, KljuciVrsta } from './KljuciOkno';
+import { KljucIkona, KljuciOkno, KljuciVrsta } from './KljuciOkno';
+import { odkleni, pripraviOdklep } from './Odklep';
 import { VDvoje } from './glas/VDvoje';
 import { CHESS_KEY, ChessConfig, KIND_NAME, loadChess, MODE_NAME, unfinished } from './config';
 
@@ -51,8 +52,10 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
   const go = (friends: boolean) => {
     if (mode === 'magic' && !Kljuci.vsi) return setGate(friends);
     saveCfg(CHESS_KEY, { ...cfg, vs: friends ? 'friends' : 'ai' });
-    onPlay(friends);
+    if (mode === 'magic') odkleni(() => onPlay(friends));
+    else onPlay(friends);
   };
+  useEffect(() => { if (mode === 'magic') pripraviOdklep(); }, [mode]);
   const [meet, setMeet] = useState(false);
   const [talk, setTalk] = useState(false);
   const [duo, setDuo] = useState(false);
@@ -85,7 +88,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
             </li>
           ))}
         </ul>
-        {mode === 'magic' && <div className="kljuci-vrsta"><KljuciVrsta sl={!i} /><p>{L('Partija porabi en ključ. Vsak dan ob polnoči dobiš 3 nove.', 'A game uses one key. You get 3 new ones every day at midnight.')}</p></div>}
+        {mode === 'magic' && <div className="kljuci-vrsta"><KljuciVrsta sl={!i} /><p>{L('Ključ odklene eno partijo. Vsak dan ob polnoči te čakajo 3 novi.', 'A key unlocks one game. 3 new ones are waiting every day at midnight.')}</p></div>}
         {mode !== 'army' && <Gumb icon={<Crown size={21} />} onClick={() => setMeet(true)}>{L('Predstavitev figur', 'Meet the pieces')}</Gumb>}
       </Stone>
       {mode !== 'army' && (
@@ -102,7 +105,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
           </Stone>
           <div className="igraj">
             {old && <Gumb className="nadaljuj" onClick={() => onPlay(old.vs === 'friends', true)}>{old.vs === 'friends' ? L('Nadaljuj partijo v dvoje', 'Resume two-player game') : `${L('Nadaljuj partijo:', 'Resume:')} ${rivalShort(RIVALS.chess[old.lvl - 1], lang)}`}</Gumb>}
-            <Gumb pri icon={<Swords size={29} />} onClick={() => go(false)}>{L('Igraj', 'Play')}</Gumb>
+            <Gumb pri icon={mode === 'magic' ? <KljucIkona size={46} /> : <Swords size={29} />} onClick={() => go(false)}>{L('Igraj', 'Play')}</Gumb>
             <Ikona label={L('V dvoje na tej napravi', 'Two players on this device')} onClick={() => setDuo(true)}><Users size={31} /></Ikona>
           </div>
         </>

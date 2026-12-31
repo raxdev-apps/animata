@@ -1,6 +1,7 @@
 /* RAXDEV ekonomija (mRX · RX · 💎). Trgovina, menjalnica in nakupi so v skupni /assets/rx-cloud/rx-shop.js.
    Cene morajo biti enake kot v tabeli rx_shop_items (app 'rakagame'). Oprema spremeni samo videz, nikoli igre. */
 import type { Lang } from './i18n';
+import kljuc from '../games/chess/assets/kljuc-p.webp';
 import { CENA, Kljuci, NA_DAN } from './kljuci';
 import { Progress } from './progression';
 
@@ -51,7 +52,7 @@ export function initRxShop(lang: () => Lang, say: (m: string) => void): void {
       theme: { bg: '#1a120c', head: '#2a1d13', card: '#2b1f16', dim: '#3d2d20', ink: '#faf3e6', soft: '#cdb99e', acc: '#e8b95b', acci: '#1a1007', accd: '#9a6e20', ok: '#5eeaa8' },
       onChange: () => listeners.forEach((f) => f()),
       items: [
-        { id: 'trije_kljuci', gem: CENA, icon: svg('<g fill="none" stroke="#e8b95b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="35" r="9.500"/><path d="M25 28 44 9M37 16l7 7M30 23l5 5"/></g>'),
+        { id: 'trije_kljuci', gem: CENA, icon: `<img src="${new URL(kljuc, location.href).href}" alt="" style="width:100%;height:100%;object-fit:contain">`,
           t: { sl: ['3 ključi za čarovniški šah', 'Ena partija porabi en ključ. Kupljeni počakajo, dokler jih ne porabiš.'], en: ['3 wizard chess keys', 'One game uses one key. Bought keys wait until you use them.'] },
           wait: { sl: '3 brezplačni vsak dan ob polnoči', en: '3 free ones every day at midnight' },
           ready: () => Kljuci.vsi < NA_DAN || (lang() === 'sl' ? 'Danes imaš še vse ključe.' : 'You still have all your keys today.'),
