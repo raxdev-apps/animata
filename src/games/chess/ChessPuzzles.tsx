@@ -3,6 +3,7 @@ import { CalendarDays, Eye, House, LayoutGrid, Lightbulb, RotateCcw, Star, X } f
 import { Zn } from '../../components/Zn';
 import { Lang } from '../../engine/i18n';
 import { MatchReward, Progress } from '../../engine/progression';
+import { rxSpoken } from '../../engine/rxCloud';
 import { Snd } from '../../engine/sound';
 import { Kocke } from '../../ui/Kocke';
 import { buzz, loadCfg, saveCfg, tap } from '../../ui/ui';
@@ -221,7 +222,10 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     const a = texts.length ? understand(texts, { s: s.current, legal: legalMoves(s.current) }, lang) : ({ do: 'what' } as const);
     if (a.do === 'cmd' && a.cmd === 'hint') return void askHint();
     if (a.do === 'promo') return setPromo(a.moves);
-    if (a.do === 'play' && !unsure) return void play(a.move);
+    if (a.do === 'play' && !unsure) {
+      rxSpoken();
+      return void play(a.move);
+    }
     Snd.foul();
     setNote(a.do === 'no' && !unsure ? L('Ta poteza ni mogoča.', 'That move is not possible.') : a.do === 'none' ? '' : L('Povej še enkrat, na primer: trdnjava na E8.', 'Say it again, for example: rook to E8.'));
   });

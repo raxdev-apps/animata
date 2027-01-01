@@ -5,7 +5,7 @@ import { COPY, Lang } from '../../engine/i18n';
 import { Kljuci } from '../../engine/kljuci';
 import { KljuciOkno } from './KljuciOkno';
 import { odkleni } from './Odklep';
-import { rxProgress } from '../../engine/rxCloud';
+import { rxProgress, rxSpoken } from '../../engine/rxCloud';
 import { Progress } from '../../engine/progression';
 import { RIVALS, rivalName, rivalShort } from '../../engine/rivals';
 import { Snd } from '../../engine/sound';
@@ -512,6 +512,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     const nm = (k?: Kind) => (k ? BIO[k].name[sl ? 0 : 1] : '');
     clearTimeout(soon.current.id);
     soon.current = { id: 0, key: '' };
+    if (a.do === 'play' || a.do === 'cmd') rxSpoken();
     const point = (l: ChessMove[]) => scene.current?.setArrows(l.map((m) => ({ f: m.f, t: m.t, color: 0xffb54a })));
     if (a.do === 'play') {
       hintDone();

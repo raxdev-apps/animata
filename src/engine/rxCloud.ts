@@ -41,6 +41,7 @@ interface RxCloudAPI {
   status: () => RxCloudStatus;
   open?: () => void;
   progress?: () => void;
+  active?: () => void;
   onChange: (fn: (ev: { user: RxCloudUser | null; status: RxCloudStatus }) => void) => void;
 }
 
@@ -165,6 +166,10 @@ export function triggerRxSignIn(): void {
   }
 }
 
+/** izveden izgovorjen ukaz šteje kot dotik, da se minute štejejo tudi pri igri samo z glasom */
+export function rxSpoken(): void {
+  window.RXCloud?.active?.();
+}
 /** Pravi napredek v igri: minute igranja štejejo tudi po dveh urah. */
 export function rxProgress(): void {
   window.RXCloud?.progress?.();

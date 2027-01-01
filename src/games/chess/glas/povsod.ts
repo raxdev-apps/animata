@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Lang } from '../../../engine/i18n';
 import { Glasba } from '../../../engine/glasba';
+import { rxSpoken } from '../../../engine/rxCloud';
 import { Snd } from '../../../engine/sound';
 import type { ChessMove } from '../chessEngine';
 import { CHESS_KEY, loadChess } from '../config';
@@ -98,6 +99,7 @@ class Everywhere {
     if (!this.look.on) return;
     this.put({ heard: { c, at: Date.now() } });
     Snd.select();
+    rxSpoken();
     if (c === 'stop') return void setTimeout(() => this.set(false), 500);
     this.top()?.run(c);
   };
