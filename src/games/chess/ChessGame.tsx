@@ -15,6 +15,7 @@ import { freshGoals, nextGoal } from './dosezki';
 import { sayMate } from './zvoki';
 import { killer } from './mat';
 import { Povsod, useGlas, useGost, useUkazi } from './glas/povsod';
+import { Kocke } from '../../ui/Kocke';
 import { buzz, Confetti, EndInfo, loadCfg, saveCfg, tap, useHint } from '../../ui/ui';
 import { Gumb, Ikona, Izbira, Medaljon, Naslov, Okno, Portrait, RIVAL_FACE, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kamen';
 import { Level, RATING, uciStr } from './brain';
@@ -139,6 +140,8 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
   const [end, setEnd] = useState<EndInfo | null>(null);
   const [review, setReview] = useState(false);
   const [thinking, setThinking] = useState(false);
+  /** namig se računa */
+  const [misli, setMisli] = useState(false);
   const [shout, setShout] = useState<{ t: string; sub?: string; tone: string; k: number } | null>(null);
   const [say, setSay] = useState('');
   const [view, setView] = useState<ChessCamPreset>(() => loadCfg(VIEW_KEY, { v: 'classic' as ChessCamPreset }).v);
@@ -856,7 +859,9 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
     x.helped = true;
     render();
     const only = legalMoves(x.s).map((m) => ({ f: m.f, t: m.t, promo: m.promo }));
+    setMisli(true);
     const a = await engine.think(x.s, { past: x.hist.map((h) => h.s), ms: 700, depth: 9, only });
+    setMisli(false);
     if (my !== token.current || g.current.hist.length !== at || !a.lines[0]) return;
     scene.current?.setArrows([{ f: a.lines[0].f, t: a.lines[0].t, color: 0x2fd08a }]);
     Snd.xpToast();
@@ -1004,7 +1009,7 @@ export const ChessGame: React.FC<Props> = ({ lang, friends = false, resume = fal
             )}
             {(cfg.kind !== 'clock' || canListen()) && <div className="dejanja">{cfg.kind !== 'clock' && <>
               <Gumb icon={<Undo2 size={20} />} title={L('Vrni potezo', 'Undo')} disabled={!myTurn || x.hist.length < (ai ? 2 : 1)} onClick={undo}>{L('Nazaj', 'Undo')}</Gumb>
-              {ai && <Gumb icon={<Lightbulb size={20} />} title={L('Namig', 'Hint')} disabled={!myTurn || x.hints < 1} onClick={() => void askHint()}>{L('Namig', 'Hint')} <b>{x.hints}</b></Gumb>}
+              {ai && <Gumb icon={misli ? <Kocke size={24} /> : <Lightbulb size={20} />} title={L('Namig', 'Hint')} disabled={!myTurn || x.hints < 1} onClick={() => void askHint()}>{L('Namig', 'Hint')} <b>{x.hints}</b></Gumb>}
             </>}</div>}
           </div>
         </div>

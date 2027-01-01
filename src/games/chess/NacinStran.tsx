@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowLeftRight, Crown, Mic, MoveUpRight, Shield, Snowflake, 
 import { Lang } from '../../engine/i18n';
 import { RIVALS, rivalShort } from '../../engine/rivals';
 import { firstUnbeaten, saveCfg } from '../../ui/ui';
+import { KockeCez } from '../../ui/Kocke';
 import { Gumb, Ikona, Izbira, Stikalo, Stone, Tekmeci } from '../../ui/kamen/Kamen';
 import type { Level } from './brain';
 import { GlasOkno, StikaloGlasu } from './glas/Glas';
@@ -110,7 +111,7 @@ export const NacinStran: React.FC<{ lang: Lang; mode: Mode; onBack: () => void; 
         </>
       )}
     </div>
-    {meet && <Suspense fallback={null}><Studio lang={lang} side={cfg.side === 'w' ? 'w' : 'k'} onClose={() => setMeet(false)} /></Suspense>}
+    {meet && <Suspense fallback={<KockeCez />}><Studio lang={lang} side={cfg.side === 'w' ? 'w' : 'k'} onClose={() => setMeet(false)} /></Suspense>}
     {duo && <VDvoje lang={lang} voice={!!cfg.voice} onVoice={(v) => Povsod.set(v)} onPlay={() => go(true)} onClose={() => setDuo(false)} />}
     {gate !== null && <KljuciOkno lang={lang} onClose={() => setGate(null)} onGo={() => { setGate(null); go(gate); }} />}
     {talk && <GlasOkno lang={lang} onClose={() => setTalk(false)} />}

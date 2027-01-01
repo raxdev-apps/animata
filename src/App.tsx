@@ -19,6 +19,7 @@ import { Vstop } from './ui/vstop/Vstop';
 import { MODE_NAME } from './games/chess/config';
 import { Mode, NacinStran } from './games/chess/NacinStran';
 import { Kljuci } from './engine/kljuci';
+import { KockeCez } from './ui/Kocke';
 import { buzz, tap } from './ui/ui';
 import { Gumb, Ikona, Izbira, Medaljon, Naslov, Okno, Portrait, Stikalo, Stone } from './ui/kamen/Kamen';
 import domov from './ui/kamen/assets/domov.webp';
@@ -142,7 +143,7 @@ export default function App() {
   return (
     <div className="stage">
       {playing && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<KockeCez />}>
           {playing === 'chess' && <ChessGame lang={lang} friends={friends} resume={resume} onHome={back} />}
           {playing === 'puzzles' && <ChessPuzzles lang={lang} onHome={back} />}
         </Suspense>
@@ -199,7 +200,7 @@ export default function App() {
 
       {gate && !playing && <Vstop lang={lang} onLang={chooseLang} awake={woke} onAwake={() => setWoke(true)} onPlay={() => { Snd.select(); Glasba.level(0.55); setGate(false); Povsod.unlock(); }} />}
 
-      {meet && <Suspense fallback={null}><Studio lang={lang} onClose={() => setMeet(false)} /></Suspense>}
+      {meet && <Suspense fallback={<KockeCez />}><Studio lang={lang} onClose={() => setMeet(false)} /></Suspense>}
 
       {settings && (
         <div className="kamen">

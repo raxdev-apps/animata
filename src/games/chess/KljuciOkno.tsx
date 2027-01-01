@@ -6,6 +6,7 @@ import { diamantov, doPolnoci, Kljuci, kljucev, NA_DAN, Paket, PAKETI } from '..
 import { Progress } from '../../engine/progression';
 import { openRxPortal, triggerRxSignIn } from '../../engine/rxCloud';
 import { openRxShop, rxReady } from '../../engine/rxShop';
+import { Kocke } from '../../ui/Kocke';
 import { Gumb, Ikona, Naslov, Okno } from '../../ui/kamen/Kamen';
 import { useUkazi } from './glas/povsod';
 import { Oglas } from './Oglas';
@@ -43,7 +44,7 @@ export const KljuciOkno: React.FC<{ lang: Lang; info?: boolean; onGo: () => void
   const L = (a: string, b: string) => (sl ? a : b);
   const [, draw] = useState(0);
   const again = () => draw((n) => n + 1);
-  const [wait, setWait] = useState(false);
+  const [wait, setWait] = useState<Paket | null>(null);
   const [ad, setAd] = useState(false);
   const [msg, setMsg] = useState('');
   const alive = useRef(true);
@@ -64,11 +65,11 @@ export const KljuciOkno: React.FC<{ lang: Lang; info?: boolean; onGo: () => void
     if (!Kljuci.trgovina) return setMsg(L('Za nakup rabiš povezavo z internetom.', 'You need an internet connection to buy.'));
     if (!Kljuci.prijavljen) return triggerRxSignIn();
     if (imam !== null && imam < PAKETI[p]) return setMsg(L(`Imaš ${diamantov(imam, true)}. Povabi prijatelja ali zamenjaj RX.`, `You have ${diamantov(imam, false)}. Invite a friend or exchange RX.`));
-    setWait(true);
+    setWait(p);
     setMsg('');
     const r = await Kljuci.kupi(p);
     if (!alive.current) return; // ključi so vpisani, počakajo na naslednjič
-    setWait(false);
+    setWait(null);
     if (r === 'busy') setMsg(L('Denarnica se še usklajuje. Poskusi čez trenutek.', 'The wallet is still syncing. Try again in a moment.'));
     else if (r === 'error') setMsg(L('Plačilo ni potrjeno. Poskusi znova, dvakrat ne plačaš nikoli.', 'The payment isn’t confirmed. Try again, you never pay twice.'));
     else if (r === 'unknown' || r === 'limit') setMsg(L('Ni uspelo. Nič ti nismo odšteli.', 'It didn’t work. Nothing was taken.'));
@@ -97,8 +98,8 @@ export const KljuciOkno: React.FC<{ lang: Lang; info?: boolean; onGo: () => void
         <>
           <Gumb pri={!has} icon={<Clapperboard size={24} />} onClick={() => setAd(true)}>{L('Oglas za 1 ključ', 'Watch an ad for 1 key')}</Gumb>
           <div className="paketi">
-            <Gumb disabled={wait} icon={<KljucIkona size={36} />} onClick={() => void buy('kljuc')} aria-label={L('1 ključ za 1 diamant', '1 key for 1 diamond')}><b>1</b><Zn t="1 💎" /></Gumb>
-            <Gumb disabled={wait} icon={<KljucIkona size={36} />} onClick={() => void buy('trije_kljuci')} aria-label={L('3 ključi za 3 diamante', '3 keys for 3 diamonds')}><b>3</b><Zn t="3 💎" /></Gumb>
+            <Gumb disabled={!!wait} icon={wait === 'kljuc' ? <Kocke size={32} /> : <KljucIkona size={36} />} onClick={() => void buy('kljuc')} aria-label={L('1 ključ za 1 diamant', '1 key for 1 diamond')}><b>1</b><Zn t="1 💎" /></Gumb>
+            <Gumb disabled={!!wait} icon={wait === 'trije_kljuci' ? <Kocke size={32} /> : <KljucIkona size={36} />} onClick={() => void buy('trije_kljuci')} aria-label={L('3 ključi za 3 diamante', '3 keys for 3 diamonds')}><b>3</b><Zn t="3 💎" /></Gumb>
           </div>
           {!Kljuci.prijavljen && Kljuci.trgovina && <p className="mali">{L('Diamanti so v tvojem Google računu. Nov račun jih dobi 10.', 'Diamonds are kept in your Google account. A new account gets 10.')}</p>}
           <div className="paketi">

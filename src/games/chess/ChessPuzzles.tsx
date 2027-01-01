@@ -4,6 +4,7 @@ import { Zn } from '../../components/Zn';
 import { Lang } from '../../engine/i18n';
 import { MatchReward, Progress } from '../../engine/progression';
 import { Snd } from '../../engine/sound';
+import { Kocke } from '../../ui/Kocke';
 import { buzz, loadCfg, saveCfg, tap } from '../../ui/ui';
 import { Gumb, Ikona, Medaljon, Naslov, Okno, Stone } from '../../ui/kamen/Kamen';
 import { applyMove, ChessMove, ChessState, inCheck, isW, legalMoves } from './chessEngine';
@@ -65,6 +66,14 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
   const [map] = useState(() => loadChess().mini !== false);
   const dock = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
+  /** računalnik išče potezo: na gumbu za namig so kocke */
+  const [misli, setMisli] = useState(false);
+  const isci = async (s: ChessState, depth: number) => {
+    setMisli(true);
+    const a = await engine.think(s, { exact: true, depth, ms: 6000 });
+    setMisli(false);
+    return a;
+  };
   const token = useRef(0);
   const live = useRef({ left, errs, helped });
   live.current = { left, errs, helped };
@@ -163,7 +172,7 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     const replies = legalMoves(s.current);
     if (!replies.length) return inCheck(s.current) ? solved() : wrong(back, backLast, L('To je pat. Poskusi drugače.', 'That is stalemate. Try something else.'));
     if (n < 1) return wrong(back, backLast, L('Kralj se še reši. Poskusi znova.', 'The king still gets away. Try again.'));
-    const a = await engine.think(s.current, { exact: true, depth: 2 * n, ms: 6000 });
+    const a = await isci(s.current, 2 * n);
     if (my !== token.current) return;
     if (!a.lines[0] || a.lines[0].s > -(MATE - 2 * n)) return wrong(back, backLast, L('Tako kralj uide. Poskusi znova.', 'The king escapes this way. Try again.'));
     const r = a.lines[0];
@@ -255,7 +264,7 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
     tap();
     const my = token.current;
     busy.current = true;
-    const a = await engine.think(s.current, { exact: true, depth: 2 * left - 1, ms: 6000 });
+    const a = await isci(s.current, 2 * left - 1);
     busy.current = false;
     if (my !== token.current || !a.lines[0]) return;
     setWho(-1);
@@ -328,7 +337,7 @@ export const ChessPuzzles: React.FC<{ lang: Lang; onHome: () => void }> = ({ lan
               {card && !note ? <PieceInfo lang={lang} f={card} /> : <><h2>{word(left)}</h2>{note && <p>{note}</p>}</>}
             </Stone>
             <div className="dejanja">
-              <Gumb icon={<Lightbulb size={20} />} title={L('Namig', 'Hint')} disabled={helped > 1} onClick={() => void askHint()}>{helped ? L('Pokaži potezo', 'Show the move') : L('Namig', 'Hint')}</Gumb>
+              <Gumb icon={misli ? <Kocke size={24} /> : <Lightbulb size={20} />} title={L('Namig', 'Hint')} disabled={helped > 1} onClick={() => void askHint()}>{helped ? L('Pokaži potezo', 'Show the move') : L('Namig', 'Hint')}</Gumb>
             </div>
           </div>
         </div>

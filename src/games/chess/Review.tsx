@@ -2,6 +2,7 @@ import { useUkazi } from './glas/povsod';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Lang } from '../../engine/i18n';
+import { Kocke } from '../../ui/Kocke';
 import { Gumb, Ikona, Stone } from '../../ui/kamen/Kamen';
 import { ChessMove, ChessState, inCheck, isW, legalMoves } from './chessEngine';
 import type { ChessScene3D } from './ChessScene3D';
@@ -100,6 +101,7 @@ export const Review: React.FC<Props> = ({ lang, states, uci, me, flip, scene, on
     <div className="pregled"><Stone r={12} seed={77}>
       {!sum ? (
         <>
+          <Kocke size={56} />
           <p className="t">{L('Pregledujem partijo', 'Going over your game')}</p>
           <div className="napredek"><i style={{ width: `${(ev.length / states.length) * 100}%` }} /></div>
           <Gumb onClick={onClose}>{L('Prekini', 'Stop')}</Gumb>

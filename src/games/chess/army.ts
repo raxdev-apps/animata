@@ -33,6 +33,22 @@ export interface Figure extends THREE.Group {
 export const partOf = (f: THREE.Object3D, n: Part): THREE.Object3D | undefined => f.children.find((c) => c.name === n);
 
 const loader = new THREE.TextureLoader();
+// slike kamna: dvorana se odkrije, ko so na figurah in tleh
+let vTeku = false;
+const cakajo = new Set<() => void>();
+THREE.DefaultLoadingManager.onStart = () => void (vTeku = true);
+THREE.DefaultLoadingManager.onLoad = () => {
+  vTeku = false;
+  cakajo.forEach((f) => f());
+  cakajo.clear();
+};
+/** ko so vse slike tu, najpozneje pa čez ms: slaba povezava igre ne sme zapreti */
+export const slikeTu = (ms = 5000): Promise<void> =>
+  new Promise((ok) => {
+    if (!vTeku) return ok();
+    cakajo.add(ok);
+    window.setTimeout(ok, ms);
+  });
 export function photo(url: string, srgb = true, repeat = 0): THREE.Texture {
   const t = loader.load(url);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -148,4 +164,10 @@ const LAMP = new THREE.SphereGeometry(0.034, 10, 8);
 const LAMP_MAT = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.7, 0.6), toneMapped: false });
 
 let cache: Promise<Army> | null = null;
-export const loadArmy = (shadow: boolean): Promise<Army> => (cache ??= bytes(bin).then((b) => new Army(b, shadow)));
+export const loadArmy = (shadow: boolean): Promise<Army> => (cache ??= bytes(bin).then(
+  (b) => new Army(b, shadow),
+  (e) => {
+    cache = null; // naslednjič poskusi znova
+    throw e;
+  }
+));

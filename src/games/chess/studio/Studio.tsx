@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Footprints, Swords, Volume2 } from 'lucide-react';
 import type { Lang } from '../../../engine/i18n';
 import { Snd } from '../../../engine/sound';
+import { Kocke } from '../../../ui/Kocke';
 import { Gumb, Ikona, Medaljon } from '../../../ui/kamen/Kamen';
 import { buzz, tap } from '../../../ui/ui';
 import type { Kind } from '../army';
@@ -132,6 +133,7 @@ export const Studio: React.FC<{ lang: Lang; side?: 'w' | 'k'; onClose: () => voi
   return (
     <div className="studio kamen" role="dialog" aria-modal="true" aria-label={L('Predstavitev figur', 'Meet the pieces')}>
       <div ref={box} className="platno" />
+      {!tall && <Kocke size={84} sredi />}
       <div ref={top} className="vrh">
         <Ikona label={L('Nazaj', 'Back')} onClick={onClose}><ArrowLeft size={25} /></Ikona>
         <span style={{ flex: 1 }} />

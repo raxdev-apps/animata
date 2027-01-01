@@ -3,7 +3,7 @@ import { applyOffset, fitView } from '../../engine/fitCamera';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Snd } from '../../engine/sound';
 import { createStudioRenderer, isSoftwareGl, scheduleNextFrame, StudioContext } from '../../engine/threeUtils';
-import { Army, Figure, Kind, loadArmy, partOf } from './army';
+import { Army, Figure, Kind, loadArmy, slikeTu, partOf } from './army';
 import { buildCavern, caveLight, Cavern, RIM, WATER } from './cavern';
 import { carvedSigns } from './oznake';
 import { flinch, GAIT, restPose, settle, Stage, strike, stride, duck, vault } from './choreo';
@@ -186,14 +186,24 @@ export class ChessScene3D {
     this.boardGroup.add(this.cavern.group);
     scene.add(this.boardGroup, this.pieceGroup, this.arrows, this.magic, this.markerGroup, this.fxGroup);
 
-    container.classList.add('opening');
-    void loadArmy(!isSoftwareGl).then((a) => {
-      container.classList.remove('opening');
+    // dokler ni figur in kamna, je dvorana zastrta
+    const zastor = document.createElement('div');
+    zastor.className = 'zastor';
+    zastor.innerHTML = '<rx-kocke class="kocke sredi" size="84"></rx-kocke>';
+    container.appendChild(zastor);
+    // če povezava vmes pade, poskuša, dokler se ne vrne
+    const nalozi = (): unknown => this.active && loadArmy(!isSoftwareGl).then(vojska, () => window.setTimeout(nalozi, 2500));
+    const vojska = (a: Army) => {
       if (!this.active) return;
       this.army = a;
       if (this.last) this.syncBoard(this.last, -1, [], null, this.flip);
       this.onReady();
-    });
+      void slikeTu().then(() => {
+        zastor.classList.add('gre');
+        window.setTimeout(() => zastor.remove(), 350);
+      });
+    };
+    nalozi();
 
     this.ro = new ResizeObserver(() => this.onResize());
     this.ro.observe(container);

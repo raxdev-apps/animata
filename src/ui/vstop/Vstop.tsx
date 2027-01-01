@@ -372,11 +372,16 @@ export const Vstop: React.FC<{ lang: Lang; onLang: (l: Lang) => void; awake: boo
     };
     // najprej vse slike, da se figura ne sestavlja pred očmi
     let live = true;
-    void Promise.all([plosca, skorja, osnova].map((i) => i.decode().catch(() => undefined))).then(() => {
+    let kos = 0;
+    const slika = (i: HTMLImageElement) => i.decode().catch(() => undefined).then(() => window.RXL?.part(0.6 + 0.1 * ++kos));
+    void Promise.all([plosca, skorja, osnova].map(slika)).then(() => {
       if (!live) return;
       if (!awake && !calm) narezi();
       window.setTimeout(() => { if (live) glave.src = glaveUrl; }, 600);
-      id = requestAnimationFrame(draw);
+      id = requestAnimationFrame((ms) => {
+        draw(ms);
+        void window.RXL?.done();
+      });
     });
     return () => {
       live = false;
